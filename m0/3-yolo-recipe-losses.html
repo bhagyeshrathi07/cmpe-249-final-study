@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>0.3 YOLO recipe, box losses, AP, and the anchor-free head</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/guide.js" defer></script>
+</head>
+<body data-page="m0-3" data-path="m0/3-yolo-recipe-losses.html" data-root="../">
+<main>
+
+<p class="crumbs"><a href="../index.html">Guide</a> › <a href="index.html">Module 0</a> › Topic 3 of 3</p>
+<p class="kicker">Module 0 · Pre-midterm detector foundations · slides L9 p8–14 · L10 p3–4, p9, p20, p22–23, p29–32 · L13 p17–18, p24, p27–30 <span class="tag add">added in this fork</span></p>
+<h1>YOLO recipe, box losses, AP, and the anchor-free head</h1>
+<p class="subtitle">From YOLOv4 to YOLOv8 the grammar stays. What changes is the training recipe, how a box error is measured, and how the head describes a box.</p>
+
+<div class="fit">
+  <b class="hd">Where this fits</b>
+  <div class="flow"><span>Input preprocessing</span><i>→</i><span>Backbone</span><i>→</i><span>Neck</span><i>→</i><span>Detection head</span><i>→</i><span class="here">Loss + assignment</span><i>→</i><span>NMS</span></div>
+  <dl>
+    <dt>Builds on</dt><dd><a href="2-yolo-head-decoding.html">0.2</a>: the dense head, its three-part loss, IoU and NMS.</dd>
+    <dt>Feeds</dt><dd>Module 1 starts here: <a href="../m1/1-backbone-blocks.html">1.1</a> opens the CSP and C3 blocks, <a href="../m1/2-c2f-c2psa.html">1.2</a> C2f, and <a href="../m1/3-label-assignment.html">1.3</a> the Task-Aligned Assigner.</dd>
+    <dt>Why driving needs it</dt><dd>"A model can improve AP50 while hurting AP75, or improve large-object AP while missing small pedestrians." You need to read the metric, not only the model name.</dd>
+  </dl>
+</div>
+
+<details class="layer" open>
+<summary><span class="ln">1</span>Big picture</summary>
+
+<p><a href="2-yolo-head-decoding.html">Topic 0.2</a> showed what a YOLO head outputs. This page is about three questions that come after.</p>
+<ol>
+  <li><strong>What makes a detector good besides its layers?</strong> YOLOv4's answer: the recipe. "YOLOv4 combined many 'small' components that interact strongly." <span class="tag">L9 p8</span></li>
+  <li><strong>How do you measure that a predicted box is wrong?</strong> Comparing coordinates one by one misses the point. The box loss moved "from coordinates to geometry": overlap, then distance, then shape. <span class="tag">L10 p3</span></li>
+  <li><strong>How do you grade the whole detector?</strong> With the precision–recall curve and average precision (AP). <span class="tag">L10 p29–32</span></li>
+</ol>
+
+<p><strong>The loss idea in one picture.</strong> IoU (overlap area ÷ union area) is how detections are graded, so IoU losses "align training objective with detection evaluation". But "plain IoU has zero gradient when boxes do not overlap": every non-overlapping guess looks equally bad, so the network gets no hint which way to move. <span class="tag">L10 p3</span> Move the predicted box below and watch which numbers still react.</p>
+
+<div class="demo">
+  <b class="hd">Demo: IoU, GIoU and DIoU as a box moves away</b>
+  <canvas id="io"></canvas>
+  <div class="ctl"><label>Move the predicted box <input type="range" id="io-s" min="0" max="2.5" value="0.4" step="0.05"></label></div>
+  <p class="read" id="io-read"></p>
+  <p class="note">Once the boxes stop overlapping, IoU stays at 0. GIoU and DIoU keep falling as the box moves further, so they still tell the network which direction is better. <span class="tag add">toy simplifications</span> Two equal boxes, moved sideways only; values use the slide formulas in layer 2. With equal boxes the aspect-ratio term of CIoU has nothing to correct, so CIoU is not drawn.</p>
+</div>
+
+<div class="q" data-correct="f" data-id="6f16eba">
+  <p class="prompt">A Smooth L1 loss on box coordinates directly optimizes the overlap between the predicted box and the ground-truth box.</p>
+  <div class="opts tf"><button data-opt="t">True</button><button data-opt="f">False</button></div>
+  <div class="explain">False. "Smooth L1 / L2 operate on coordinate residuals but do not directly optimize overlap." IoU-family losses are the ones aligned with how detections are evaluated.</div>
+</div>
+
+<div class="q" data-correct="t" data-id="b6bfd84">
+  <p class="prompt">For two boxes that do not overlap, plain IoU is 0 no matter how far apart they are.</p>
+  <div class="opts tf"><button data-opt="t">True</button><button data-opt="f">False</button></div>
+  <div class="explain">True. The intersection is empty, so IoU = 0 at any distance. The slide's note: "IOU=0, no distance, loss=0", a vanishing-gradient problem. GIoU and DIoU were added to fix it.</div>
+</div>
+</details>
+
+<details class="layer">
+<summary><span class="ln">2</span>How it works</summary>
+
+<h3>YOLOv4 as a systems recipe</h3>
+<p class="formula">YOLOv4 = Backbone + Neck + Head + Bag-of-Freebies + Bag-of-Specials <span class="tag">L9 p8</span></p>
+<div class="scroll"><table>
+  <tr><th>Part</th><th>YOLOv4's choice <span class="tag">L9 p8</span></th></tr>
+  <tr><td>Backbone</td><td>"CSPDarknet53 for efficient gradient flow". CSP splits the feature map into two parts and merges them later: <a href="../m1/1-backbone-blocks.html">1.1</a>.</td></tr>
+  <tr><td>Neck</td><td>"SPP + PAN to fuse global context and multi-scale localization features." PAN works like FPN but "added a bottom-up augmentation path". <span class="tag">L9 p11</span></td></tr>
+  <tr><td>Head</td><td>"YOLO dense detection head over multiple strides" (<a href="2-yolo-head-decoding.html">0.2</a>).</td></tr>
+  <tr><td>Training recipe</td><td>"Mosaic, SAT, DropBlock, label smoothing, CIoU loss, DIoU-NMS."</td></tr>
+</table></div>
+<p class="aside"><span class="tag add">added for intuition</span> The slides do not define the two "bags". In the YOLOv4 paper, freebies are training-only tricks that cost nothing at inference (augmentation, losses); specials are small modules that cost a little at inference (SPP, PAN).</p>
+<p><strong>Mosaic</strong> "combines 4 training images into one in certain ratios. This allows for the model to learn how to identify objects at a smaller scale than normal." <span class="tag">L9 p9</span> <strong>DropBlock</strong> is "a regularization method for convolutional networks". For driving, "augmentation must preserve label geometry and physical plausibility". <span class="tag">L9 p8–9</span></p>
+
+<div class="drill sort" data-bins="Backbone|Neck|Training recipe">
+  <p class="prompt"><strong>Sort YOLOv4's parts</strong> as the slide groups them.</p>
+  <span data-bin="Backbone" data-why="The feature extractor.">CSPDarknet53</span>
+  <span data-bin="Training recipe" data-why="Data augmentation: 4 images combined into one.">Mosaic</span>
+  <span data-bin="Neck" data-why="Fuses global context and multi-scale features.">SPP + PAN</span>
+  <span data-bin="Training recipe" data-why="The box loss, listed in the training recipe.">CIoU loss</span>
+  <span data-bin="Training recipe" data-why="A regularization method.">DropBlock</span>
+  <span data-bin="Training recipe" data-why="The slide lists this post-processing choice inside the recipe line.">DIoU-NMS</span>
+</div>
+
+<h3>Box losses: from coordinates to geometry</h3>
+<div class="stepper">
+  <div class="step" data-label="Smooth L1"><h4>Coordinate losses</h4><p>"L2 norm is sensitive to outliers", so "Faster R-CNN uses Smooth L1 loss for bounding box regression". Both compare coordinates. "Smooth L1 loss does not inherently account for the scale of the bounding boxes." <span class="tag">L9 p12</span></p></div>
+  <div class="step" data-label="IoU"><h4>IoU loss: overlap</h4><p class="formula">L_IoU = 1 − |B ∩ B_gt| / |B ∪ B_gt|</p><p>"IoU-based losses are scale-invariant." Two flaws: no gradient for non-overlapping boxes, and "different overlap may have the same IOU". <span class="tag">L9 p12</span></p></div>
+  <div class="step" data-label="GIoU"><h4>GIoU: add the enclosing box</h4><p class="formula">GIoU = IoU − |A_c − U| / |A_c|</p><p>A_c is the smallest box enclosing both; U is their union. The penalty is the empty part of the enclosing box. "Value from [-1, 1], -1 means two boxes are far away." <span class="tag">L9 p12</span></p></div>
+  <div class="step" data-label="DIoU"><h4>DIoU: add centre distance</h4><p class="formula">DIoU = IoU − ρ²(b, b_gt) / c²</p><p>ρ is the distance between the two box centres; c is "the diagonal length of the smallest enclosing box". It "directly minimizes the distance of two boxes and thus converges much faster than GIoU loss especially in the non-overlapping case". It still misses aspect ratio. <span class="tag">L9 p13</span></p></div>
+  <div class="step" data-label="CIoU"><h4>CIoU: add aspect ratio</h4><p>"Complete IoU regression loss incorporates all geometric factors: overlapping area, distance, and aspect ratio." It is DIoU plus "the consistency of aspect ratio". The slides give no formula for the extra term. <span class="tag">L9 p13</span></p></div>
+</div>
+
+<h3>YOLOv5: same grammar, engineered for use</h3>
+<ul>
+  <li><strong>Blocks</strong> <span class="tag">L10 p4</span>: Focus/Conv stem ("later versions replace Focus with ordinary Conv for deployment simplicity"); <strong>C3</strong>, a "CSP bottleneck with three convolutions" (<a href="../m1/1-backbone-blocks.html">1.1</a>); <strong>SPP / SPPF</strong>, "multi-kernel pooling for receptive field"; <strong>PAN head</strong>, "top-down and bottom-up fusion"; <strong>Detect layer</strong>.</li>
+  <li><strong>Loss</strong> <span class="tag">L10 p20</span>: L = λ_box L_box + λ_obj L_obj + λ_cls L_cls, with L_box = 1 − CIoU(B, B_gt); objectness is binary cross entropy (BCE), "often target-weighted by IoU quality"; class loss is BCE "for multi-label-style class logits".</li>
+</ul>
+<p class="formula">BCE(p, y) = − y log(p) − (1 − y) log(1 − p) <span class="tag">L10 p20</span></p>
+
+<div class="q" data-correct="c" data-id="b05ec00">
+  <p class="prompt">What does DIoU add to plain IoU?</p>
+  <div class="opts">
+    <button data-opt="a">A penalty on the difference in aspect ratio</button><button data-opt="b">A penalty on the area of the enclosing box not covered by the union</button>
+    <button data-opt="c">A penalty on the distance between the two box centres, normalized by the enclosing box's diagonal</button><button data-opt="d">A weight on the class probability</button>
+  </div>
+  <div class="explain">DIoU = IoU − ρ²/c². Option b is GIoU's penalty; option a is what CIoU adds on top of DIoU.</div>
+</div>
+
+<div class="q" data-correct="a" data-id="3a0b32b">
+  <p class="prompt">Which statement about CIoU matches the slides?</p>
+  <div class="opts">
+    <button data-opt="a">It covers overlapping area, centre distance and aspect ratio</button><button data-opt="b">It replaces IoU with a coordinate loss for small boxes</button>
+    <button data-opt="c">It is used only inside NMS, never as a loss</button><button data-opt="d">It needs anchor boxes to be computed</button>
+  </div>
+  <div class="explain">"All geometric factors: overlapping area, distance, and aspect ratio." It is YOLOv5's box loss and is still used in anchor-free YOLOv8.</div>
+</div>
+
+<div class="q" data-correct="d" data-id="3eb9089">
+  <p class="prompt">What does Mosaic augmentation do, according to the slides?</p>
+  <div class="opts">
+    <button data-opt="a">Drops random blocks of a feature map</button><button data-opt="b">Blurs the image to imitate bad weather</button>
+    <button data-opt="c">Replaces the labels with smoothed probabilities</button><button data-opt="d">Combines 4 training images into one, so objects appear at a smaller scale than normal</button>
+  </div>
+  <div class="explain">Option a is DropBlock and option c is label smoothing; both are in the same recipe, which is why they are easy to mix up.</div>
+</div>
+</details>
+
+<details class="layer">
+<summary><span class="ln">3</span>Exam detail</summary>
+
+<h3>Scaled-YOLOv4 and the three-way comparison</h3>
+<p>"Scale detector ≠ scale backbone only." Scale = {input resolution, depth, width, neck levels, head levels, assignment}. "Adding depth alone can create optimization difficulty and memory bottlenecks." Larger models (P5 / P6 / P7) "add deeper levels and larger inputs for higher AP at higher cost". <span class="tag">L10 p9</span></p>
+<div class="compare" data-title="Pick two" data-a="YOLOv4" data-b="YOLOv5">
+<script type="application/json">
+{"axes":["Design goal","Backbone","Neck","Training","Best use"],
+ "items":{
+  "YOLOv4":["Accuracy-speed recipe","CSPDarknet53","SPP + PAN","BoF/BoS heavy recipe","Real-time detector study"],
+  "YOLOv5":["Engineering and deployment","CSP/C3 variants","SPP/SPPF + PAN","Practical PyTorch pipeline","Teaching, prototyping, deployment"],
+  "ScaledYOLOv4":["Systematic scaling","Scaled CSP stages","Scaled PAN/SPP-CSP","Large-scale training variants","High-accuracy scaling study"]}}
+</script>
+</div>
+<p><span class="tag">L10 p22</span> "They share a detector grammar but differ in implementation and scaling philosophy." BoF/BoS = bag of freebies / specials.</p>
+
+<h3>Precision–recall curve, AP, mAP</h3>
+<p class="formula">Precision = TP / (TP + FP) &nbsp;·&nbsp; Recall = TP / (TP + FN) <span class="tag">L10 p29</span></p>
+<p>TP: a correct detection. FP: a wrong one. FN: a missed object. Precision asks "how many of my boxes are right?"; recall asks "how many objects did I find?". Sort predictions by confidence, then keep the top 1, top 2, and so on: "sorting by confidence simulates all possible score thresholds".</p>
+
+<div class="demo">
+  <b class="hd">Demo: the slide's ten predictions, five objects</b>
+  <canvas id="pr"></canvas>
+  <div class="ctl"><label>Keep the top k predictions <input type="range" id="pr-k" min="1" max="10" value="3" step="1"></label></div>
+  <p class="read" id="pr-read"></p>
+  <p class="note">Keeping more predictions (a lower threshold) never lowers recall, while precision moves up and down. The dashed line is the interpolated curve: at each recall, the best precision available at that recall or higher. <span class="tag">L10 p29, p31</span></p>
+</div>
+
+<ul>
+  <li>"High threshold: higher precision, lower recall. Low threshold: higher recall, more false positives." <span class="tag">L10 p30</span></li>
+  <li>"AP is the area under the interpolated precision–recall curve": p_interp(r) = max_{r̃ ≥ r} p(r̃), AP = Σ_n (r_n − r_{n−1}) · p_interp(r_n). VOC 2007 used "11-point interpolation at fixed recall levels"; modern AP "integrates over all observed recall changes". <span class="tag">L10 p31</span></li>
+  <li>"COCO AP = mean AP over IoU thresholds {0.50, 0.55, …, 0.95}." AP50 is "loose localization", AP75 "stricter localization", APS / APM / APL are small, medium and large objects. <span class="tag">L10 p32</span></li>
+</ul>
+<p>The matching rules behind TP and FP, and the 3D versions of these metrics, are in <a href="../m3/1-benchmarks-metrics.html">3.1</a>.</p>
+
+<h3>YOLOv8: anchor-free head with DFL</h3>
+<p>"Anchor-based: predict Δx, Δy, Δw, Δh relative to pre-defined anchors. Anchor-free: predict center + distances or box distribution directly from feature cells." Why it won: "fewer hand-designed priors, simpler hyperparameters, better compatibility with dynamic label assignment". <span class="tag">L13 p24</span></p>
+<div class="scroll"><table>
+  <tr><th></th><th>YOLOv3 / v5 head (<a href="2-yolo-head-decoding.html">0.2</a>)</th><th>YOLOv8 head <span class="tag">L13 p17–18, p28</span></th></tr>
+  <tr><td>Anchor boxes</td><td>3 per cell</td><td>None. One anchor <em>point</em> at each cell centre: (col + 0.5, row + 0.5) · stride</td></tr>
+  <tr><td>Objectness</td><td>Yes</td><td>"Removed objectness branch"</td></tr>
+  <tr><td>Structure</td><td>One output per scale</td><td>Decoupled: separate classification and box branches</td></tr>
+  <tr><td>Numbers per location</td><td>3 × (5 + 80) = 255</td><td>4r + n_c = 64 + 80 = 144, with r = reg_max = 16</td></tr>
+  <tr><td>Box</td><td>4 offsets from an anchor box</td><td>4 distances (left, top, right, bottom) from the anchor point, each a distribution over r bins</td></tr>
+  <tr><td>Assignment, loss</td><td>Anchor matching; YOLOv5 loss: CIoU box + BCE objectness + BCE class</td><td>Task-Aligned Assigner (<a href="../m1/3-label-assignment.html">1.3</a>); "BCE for classification, DFL+CIOU for regression"</td></tr>
+</table></div>
+<p><strong>Distribution Focal Loss (DFL).</strong> "Instead of regressing a single continuous distance, predict a discrete probability distribution over bins." Each side's distance is then the expected value of its distribution:</p>
+<p class="formula">d̂ = Σ_{j=0}^{r−1} j · softmax(z)_j &nbsp;·&nbsp; x̂₁ = x_p − l̂, ŷ₁ = y_p − t̂, x̂₂ = x_p + r̂, ŷ₂ = y_p + b̂ <span class="tag">L13 p28</span></p>
+<p>"Neighboring bins encode uncertainty and allow sub-bin precision after expectation." <span class="tag">L13 p27</span> <strong>reg_max</strong> is the number of bins: "the bounding box regression values are discretized into reg_max number of bins". <span class="tag">L13 p29</span> The slide also notes "Close Mosaic in last 10 epoch". <span class="tag">L13 p17</span></p>
+<p class="aside"><span class="tag add">added precision</span> L13 p29 says YOLOv8 predicts coordinates "relative to the image origin"; the formulas on L13 p28 measure the four distances from the anchor point and scale by the stride. Use the p28 version.</p>
+
+<div class="q written" data-id="c78081c">
+  <p class="prompt">You are asked to explain to a new teammate how YOLO's training and evaluation changed from YOLOv3 to YOLOv8.</p>
+  <div class="part">
+    <p class="pp">(a) Contrast coordinate losses with IoU-based losses, and explain what GIoU, DIoU and CIoU each add.</p>
+    <textarea></textarea>
+    <ul class="rubric">
+      <li>Smooth L1 / L2 work on coordinate residuals; they do not directly optimize overlap and are not scale-invariant</li>
+      <li>IoU loss matches the evaluation metric and is scale-invariant, but has zero gradient when boxes do not overlap</li>
+      <li>GIoU: penalty from the smallest enclosing box (works for non-overlapping boxes)</li>
+      <li>DIoU: normalized centre distance, converges faster; CIoU: adds aspect-ratio consistency (overlap + distance + aspect ratio)</li>
+    </ul>
+  </div>
+  <div class="part">
+    <p class="pp">(b) Compare the anchor-based YOLOv5 head with the anchor-free YOLOv8 head.</p>
+    <textarea></textarea>
+    <ul class="rubric">
+      <li>YOLOv5: offsets relative to pre-defined anchor boxes, with an objectness output</li>
+      <li>YOLOv8: no anchor boxes, no objectness branch; decoupled classification and box branches</li>
+      <li>YOLOv8 box: distances from an anchor point to the four sides, each a distribution over reg_max bins (DFL), decoded by expectation</li>
+      <li>Loss: BCE for classification, DFL + CIoU for the box; Task-Aligned Assigner. Benefit: fewer hand-designed priors, simpler hyperparameters</li>
+    </ul>
+  </div>
+  <div class="part">
+    <p class="pp">(c) Explain the precision–recall trade-off and what AP and COCO AP summarize.</p>
+    <textarea></textarea>
+    <ul class="rubric">
+      <li>Precision = TP / (TP + FP); recall = TP / (TP + FN)</li>
+      <li>High confidence threshold: higher precision, lower recall; low threshold: higher recall, more false positives</li>
+      <li>AP: area under the (interpolated) precision–recall curve, over all thresholds</li>
+      <li>COCO AP: mean AP over IoU thresholds 0.50 to 0.95; AP50 loose, AP75 strict localization</li>
+    </ul>
+  </div>
+  <div class="explain">The thread through all three parts: "IoU-family losses align optimization with detection metrics better than raw coordinate losses", and the metric itself is built on IoU.</div>
+</div>
+</details>
+
+<div class="dots">
+  <b class="hd">Connect the dots</b>
+  <ul>
+    <li><strong>"YOLO-style detectors are not just networks — they are optimized systems."</strong> <span class="tag">L10 p23</span> The same view returns for 3D detectors' voxel sizes and augmentations in <a href="../m3/index.html">Module 3</a>.</li>
+    <li><strong>IoU used again.</strong> As a loss here, as a matching cost in DETR (<a href="../m1/4-detr-hungarian.html">1.4</a>), as a segmentation metric and Lovász loss in <a href="../m2/4-segmentation-metrics-losses.html">2.4</a>, and as the 3D matching rule in <a href="../m3/1-benchmarks-metrics.html">3.1</a>.</li>
+    <li><strong>Blocks.</strong> CSP and C3 are taken apart in <a href="../m1/1-backbone-blocks.html">1.1</a>; YOLOv8's C2f and YOLO11's C2PSA in <a href="../m1/2-c2f-c2psa.html">1.2</a>.</li>
+    <li><strong>Anchor-free plus dynamic assignment</strong> is the starting point of <a href="../m1/3-label-assignment.html">1.3</a>; removing anchors in 3D is <a href="../m3/3-centerpoint.html">CenterPoint</a>.</li>
+  </ul>
+</div>
+
+<p class="score"></p>
+<nav class="lessons"><a href="2-yolo-head-decoding.html">← YOLO head and decoding</a><a href="quiz.html">Module 0 quiz →</a></nav>
+
+</main>
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  // ---- IoU family demo
+  var cv = document.getElementById("io"), sl = document.getElementById("io-s"), read = document.getElementById("io-read");
+  var redraw = FG.canvas(cv, function (ctx, w, h) {
+    var fg = FG.css("--fg"), mu = FG.css("--muted"), ac = FG.css("--accent"), rule = FG.css("--rule"), ok = FG.css("--ok");
+    var narrow = w < 460, bw = w * 0.2, bh = narrow ? h * 0.26 : h * 0.34, x0 = w * 0.06, y0 = 26, d = +sl.value * bw;
+    // geometry in units of the box (width 1, height bh/bw)
+    var a = bh / bw, t = +sl.value, inter = Math.max(0, 1 - t) * a, uni = 2 * a - inter, enc = (1 + t) * a;
+    var iou = inter / uni, giou = iou - (enc - uni) / enc, diou = iou - (t * t) / ((1 + t) * (1 + t) + a * a);
+    ctx.font = "12px sans-serif"; ctx.textAlign = "left";
+    ctx.strokeStyle = mu; ctx.lineWidth = 1; ctx.setLineDash([4, 4]); ctx.strokeRect(x0 - 3, y0 - 3, bw + d + 6, bh + 6); ctx.setLineDash([]);
+    ctx.fillStyle = ok; ctx.globalAlpha = 0.25; ctx.fillRect(x0, y0, bw, bh); ctx.globalAlpha = 1;
+    ctx.strokeStyle = ok; ctx.lineWidth = 2; ctx.strokeRect(x0, y0, bw, bh);
+    ctx.strokeStyle = ac; ctx.lineWidth = 2.5; ctx.strokeRect(x0 + d, y0, bw, bh);
+    ctx.strokeStyle = fg; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x0 + bw / 2, y0 + bh / 2); ctx.lineTo(x0 + bw / 2 + d, y0 + bh / 2); ctx.stroke();
+    ctx.fillStyle = fg; ctx.beginPath(); ctx.arc(x0 + bw / 2, y0 + bh / 2, 3, 0, 6.3); ctx.arc(x0 + bw / 2 + d, y0 + bh / 2, 3, 0, 6.3); ctx.fill();
+    ctx.fillStyle = ok; ctx.fillText("ground truth", x0, y0 - 8);
+    ctx.fillStyle = ac; ctx.fillText("predicted", Math.max(x0 + d, x0 + 84), y0 - 8);
+    ctx.fillStyle = mu; ctx.fillText("dashed: smallest enclosing box · line: centre distance", x0, y0 + bh + 20);
+    // bars, range -1..1, label above each bar
+    var top = y0 + bh + 34, bx = w * 0.06, bwid = w * 0.88, gap = (h - top) / 3, zero = bx + bwid / 2;
+    [["IoU", iou], ["GIoU", giou], ["DIoU", diou]].forEach(function (r, i) {
+      var y = top + i * gap;
+      ctx.fillStyle = fg; ctx.fillText(r[0] + " = " + r[1].toFixed(2), bx, y + 11);
+      ctx.fillStyle = rule; ctx.fillRect(bx, y + 16, bwid, 8);
+      ctx.fillStyle = r[1] >= 0 ? ac : mu;
+      var len = r[1] * bwid / 2; ctx.fillRect(Math.min(zero, zero + len), y + 16, Math.abs(len), 8);
+      ctx.fillStyle = fg; ctx.fillRect(zero - 1, y + 13, 2, 14);
+    });
+    ctx.fillStyle = mu; ctx.textAlign = "center"; ctx.fillText("0", zero, h - 2); ctx.textAlign = "left"; ctx.fillText("−1", bx, h - 2); ctx.textAlign = "right"; ctx.fillText("+1", bx + bwid, h - 2); ctx.textAlign = "left";
+    read.textContent = (inter > 0 ? "The boxes overlap: all three values react to the move. " : "No overlap: IoU is stuck at 0, so an IoU loss gives no direction. GIoU and DIoU are negative and still change. ") +
+      "IoU " + iou.toFixed(2) + " · GIoU " + giou.toFixed(2) + " · DIoU " + diou.toFixed(2) + ".";
+  }, function (w) { return w < 460 ? 1.0 : 0.56; });
+  sl.addEventListener("input", redraw);
+
+  // ---- precision-recall demo (table on L10 p29)
+  var pc = document.getElementById("pr"), pk = document.getElementById("pr-k"), pread = document.getElementById("pr-read");
+  var OKS = [1, 1, 0, 0, 0, 1, 1, 0, 0, 1], N = 5, PTS = [], tp = 0;
+  OKS.forEach(function (c, i) { tp += c; PTS.push({ p: tp / (i + 1), r: tp / N, tp: tp }); });
+  var redraw2 = FG.canvas(pc, function (ctx, w, h) {
+    var fg = FG.css("--fg"), mu = FG.css("--muted"), ac = FG.css("--accent"), rule = FG.css("--rule"), ok = FG.css("--ok"), bad = FG.css("--bad");
+    var k = +pk.value, L = 44, R = 12, T = 56, B = 34, pw = w - L - R, ph = h - T - B;
+    var X = function (r) { return L + r * pw; }, Y = function (p) { return T + (1 - p) * ph; };
+    ctx.font = "12px sans-serif";
+    // ranked chips
+    var cw = Math.min(34, (w - 16) / 10);
+    ctx.textAlign = "left"; ctx.fillStyle = mu; ctx.fillText("ranked by confidence, highest first (✓ correct, ✗ wrong)", 8, 12);
+    OKS.forEach(function (c, i) {
+      var x = 8 + i * cw; ctx.globalAlpha = i < k ? 1 : 0.3;
+      ctx.strokeStyle = c ? ok : bad; ctx.lineWidth = 1.5; ctx.strokeRect(x + 1, 18, cw - 4, 22);
+      ctx.fillStyle = c ? ok : bad; ctx.textAlign = "center"; ctx.fillText(c ? "✓" : "✗", x + cw / 2 - 1, 34);
+    });
+    ctx.globalAlpha = 1;
+    // axes
+    ctx.strokeStyle = rule; ctx.lineWidth = 1; ctx.fillStyle = mu;
+    [0, 0.2, 0.4, 0.6, 0.8, 1].forEach(function (v) {
+      ctx.beginPath(); ctx.moveTo(X(v), T); ctx.lineTo(X(v), T + ph); ctx.moveTo(L, Y(v)); ctx.lineTo(L + pw, Y(v)); ctx.stroke();
+      ctx.textAlign = "center"; ctx.fillText(v.toFixed(1), X(v), T + ph + 14);
+      ctx.textAlign = "right"; ctx.fillText(v.toFixed(1), L - 6, Y(v) + 4);
+    });
+    ctx.textAlign = "center"; ctx.fillText("recall", L + pw / 2, h - 4);
+    ctx.save(); ctx.translate(11, T + ph / 2); ctx.rotate(-Math.PI / 2); ctx.fillText("precision", 0, 0); ctx.restore();
+    // interpolated envelope (dashed)
+    ctx.strokeStyle = mu; ctx.lineWidth = 1.5; ctx.setLineDash([5, 4]); ctx.beginPath();
+    ctx.moveTo(X(0), Y(1)); ctx.lineTo(X(0.4), Y(1)); ctx.lineTo(X(0.4), Y(4 / 7)); ctx.lineTo(X(0.8), Y(4 / 7)); ctx.lineTo(X(0.8), Y(0.5)); ctx.lineTo(X(1), Y(0.5)); ctx.stroke(); ctx.setLineDash([]);
+    // raw curve up to k
+    ctx.strokeStyle = ac; ctx.lineWidth = 2; ctx.beginPath();
+    for (var i = 0; i < k; i++) { if (i) ctx.lineTo(X(PTS[i].r), Y(PTS[i].p)); else ctx.moveTo(X(PTS[i].r), Y(PTS[i].p)); }
+    ctx.stroke();
+    for (i = 0; i < k; i++) { ctx.fillStyle = ac; ctx.beginPath(); ctx.arc(X(PTS[i].r), Y(PTS[i].p), i === k - 1 ? 6 : 3, 0, 6.3); ctx.fill(); }
+    var c = PTS[k - 1];
+    ctx.fillStyle = fg; ctx.textAlign = c.r > 0.7 ? "right" : "left"; ctx.fillText("top " + k, X(c.r) + (c.r > 0.7 ? -10 : 10), Y(c.p) - 10);
+    pread.textContent = "Keep the top " + k + ": TP = " + c.tp + ", FP = " + (k - c.tp) + ", FN = " + (N - c.tp) +
+      ". Precision = " + c.tp + "/" + k + " = " + c.p.toFixed(2) + ". Recall = " + c.tp + "/" + N + " = " + c.r.toFixed(1) + ".";
+  }, function (w) { return w < 460 ? 0.95 : 0.55; });
+  pk.addEventListener("input", redraw2);
+});
+</script>
+</body>
+</html>

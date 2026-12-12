@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>5.9 Tesla's occupancy network and production stacks</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/guide.js" defer></script>
+</head>
+<body data-page="m5-9" data-path="m5/9-tesla-occupancy-industry.html" data-root="../">
+<main>
+
+<p class="crumbs"><a href="../index.html">Guide</a> › <a href="index.html">Module 5</a> › Topic 9 of 9</p>
+<p class="kicker">Module 5 · 3D occupancy · slides L3 p7–13 · L4 p2–4, 10 · L21 p23 · L22 p41–46 · L23 p2–12, 22–23 <span class="tag add">added in this fork</span></p>
+<h1>Tesla's occupancy network and production stacks</h1>
+<p class="subtitle">A case study: how the BEV and occupancy ideas of this module are put together in cars that ship.</p>
+
+<div class="fit">
+  <b class="hd">Where this fits</b>
+  <div class="flow"><span>8 cameras</span><i>→</i><span>Image features</span><i>→</i><span>3D feature volume, with memory</span><i>→</i><span class="here">Occupancy outputs</span><i>→</i><span>Planner</span></div>
+  <dl>
+    <dt>Builds on</dt><dd><a href="5-occupancy-basics.html">5.5</a>: what occupancy is and why boxes and BEV fall short. <a href="6-occupancy-architectures.html">5.6</a>: the lift → 3D features → head recipe. <a href="4-bevformer.html">BEVFormer</a>: queries that pull image features.</dd>
+    <dt>Feeds</dt><dd><a href="../m6/index.html">Module 6</a>: end-to-end driving, where an occupancy network is kept as a guardrail.</dd>
+    <dt>Why driving needs it</dt><dd>The planner needs a description of space it can ask questions of, fast, on the car's own chip.</dd>
+  </dl>
+</div>
+
+<details class="layer" open>
+<summary><span class="ln">1</span>Big picture</summary>
+
+<p>The slides use Tesla as "an industrial case study, not as a complete published system". <span class="tag">L3 p7</span> Everything below is what public talks showed, as the slides retell it.</p>
+
+<h3>Three steps: "HydraNet to occupancy to E2E"</h3>
+<ol>
+  <li><strong>HydraNet</strong> (AI Day 2021). One "shared visual backbone" with "many task-specific heads": objects, lanes, traffic lights, depth, semantics. <span class="tag">L3 p7–8</span></li>
+  <li><strong>Vector space / BEV.</strong> "Move from image-space detections to 3D world state." A transformer turns the camera features into a top-down (bird's-eye-view) map. <span class="tag">L3 p7 · L23 p2</span></li>
+  <li><strong>Occupancy Network</strong> (AI Day 2022). "Add an occupancy block to Perception, so they divided the Perception module in 2 blocks": the HydraNet, "finding objects, signs, lane lines", and the Occupancy Network, "finding the occupancy in 3D". <span class="tag">L3 p13</span></li>
+</ol>
+
+<h3>Why the third step</h3>
+<p>BEV networks "flatten the world into a 2D plane". They struggle with overhanging obstacles, changing ground height and arbitrary objects (the full list is in <a href="5-occupancy-basics.html">5.5</a>). The goal became "a unified Volumetric 3D World Model that predicts occupancy for every point in space, not just the road surface". The solution: "a vision-only, voxel-based architecture". <span class="tag">L23 p5</span> A voxel is a small cube of space.</p>
+
+<h3>The idea to remember: store features, answer on demand</h3>
+<p>A fine 3D grid of final answers is too large for the car's chip. So the network keeps a grid of <em>feature vectors</em> in memory. When the planner asks about a point, a tiny network (an MLP) turns the features near that point into an answer. <span class="tag">L23 p8–9</span></p>
+
+<div class="demo">
+  <b class="hd">Demo: one stored grid, two ways to read it</b>
+  <canvas id="qy"></canvas>
+  <div class="ctl"><label>Move the candidate path sideways <input type="range" id="qy-s" min="0.3" max="5.7" value="2.4" step="0.1"></label></div>
+  <p class="read" id="qy-read"></p>
+  <p class="note"><span class="tag add">how this toy is simplified</span> A flat 12 × 6 grid of 1 m cells, each holding one number (occupancy from 0 to 1). The smooth curve blends the four nearest cells. That blend stands in for the slide's "samples the nearest feature vectors" then "tiny MLP"; the real grid holds feature vectors, not finished probabilities. What to notice: the blocky read-out jumps when the path crosses into a new row of cells; the query changes a little with every step.</p>
+</div>
+
+<div class="q" data-correct="f" data-id="0d0ebc1">
+  <p class="prompt">Per the slides, Tesla's Occupancy Network replaced the HydraNet.</p>
+  <div class="opts tf"><button data-opt="t">True</button><button data-opt="f">False</button></div>
+  <div class="explain">False. Perception was divided "in 2 blocks": the HydraNet still finds objects, signs and lane lines; the Occupancy Network finds occupancy in 3D.</div>
+</div>
+
+<div class="q" data-correct="t" data-id="858b136">
+  <p class="prompt">The slides describe Tesla's Occupancy Network as a vision-only, voxel-based architecture.</p>
+  <div class="opts tf"><button data-opt="t">True</button><button data-opt="f">False</button></div>
+  <div class="explain">True. "The Solution: The Occupancy Network (A vision-only, voxel-based architecture)." Its input is 8 cameras.</div>
+</div>
+</details>
+
+<details class="layer">
+<summary><span class="ln">2</span>How it works</summary>
+
+<h3>The pipeline, block by block</h3>
+<p>Redrawn from the AI Day 2022 diagram on the slides. <span class="tag">L23 p3–4</span></p>
+<div class="stepper">
+  <svg class="diagram" viewBox="0 0 680 166" role="img" aria-label="Tesla occupancy network: image input, image featurizers, spatial attention and temporal alignment produce spatio-temporal features. Deconvolutions upsample them into volume outputs, which feed queryable outputs and a 360 degree distance field. Surface outputs branch from the deconvolutions.">
+    <g data-s="1"><rect class="d-box" x="2" y="6" width="152" height="40" rx="4"/><text class="d-text" x="78" y="23" text-anchor="middle">Image input</text><text class="d-small" x="78" y="38" text-anchor="middle">8 cameras, rectify</text></g>
+    <g data-s="2"><path class="d-line" d="M154 26h24"/><rect class="d-box" x="178" y="6" width="152" height="40" rx="4"/><text class="d-text" x="254" y="23" text-anchor="middle">Image featurizers</text><text class="d-small" x="254" y="38" text-anchor="middle">RegNets + BiFPNs</text></g>
+    <g data-s="3"><path class="d-line" d="M330 26h24"/><rect class="d-box" x="354" y="6" width="148" height="40" rx="4"/><text class="d-text" x="428" y="23" text-anchor="middle">Spatial attention</text><text class="d-small" x="428" y="38" text-anchor="middle">3D spatial queries</text></g>
+    <g data-s="4"><path class="d-line" d="M502 26h24"/><rect class="d-box" x="526" y="6" width="152" height="40" rx="4"/><text class="d-text" x="602" y="23" text-anchor="middle">Temporal alignment</text><text class="d-small" x="602" y="38" text-anchor="middle">ego motion</text></g>
+    <g data-s="5">
+      <path class="d-line" d="M602 46v20H64v26"/>
+      <text class="d-small" x="300" y="61" text-anchor="middle">[C, T, X, Y, Z]</text>
+      <rect class="d-box" x="2" y="92" width="124" height="40" rx="4"/><text class="d-text" x="64" y="109" text-anchor="middle">Deconvolutions</text><text class="d-small" x="64" y="124" text-anchor="middle">[C, 16X, 16Y, 16Z]</text>
+    </g>
+    <g data-s="6"><path class="d-line" d="M126 112h15"/><rect class="d-box" x="141" y="92" width="124" height="40" rx="4"/><text class="d-text" x="203" y="109" text-anchor="middle">Volume outputs</text><text class="d-small" x="203" y="124" text-anchor="middle">occupancy, flow …</text></g>
+    <g data-s="7"><path class="d-line" d="M265 112h15"/><rect class="d-box" x="280" y="92" width="124" height="40" rx="4"/><text class="d-text" x="342" y="109" text-anchor="middle">Queryable outputs</text><text class="d-small" x="342" y="124" text-anchor="middle">(x, y, z) → MLP</text></g>
+    <g data-s="8">
+      <path class="d-line" d="M100 92V79h381v13"/>
+      <rect class="d-box" x="419" y="92" width="124" height="40" rx="4"/><text class="d-text" x="481" y="109" text-anchor="middle">Surface outputs</text><text class="d-small" x="481" y="124" text-anchor="middle">road height, labels</text>
+      <rect class="d-box" x="556" y="92" width="122" height="40" rx="4"/><text class="d-text" x="617" y="109" text-anchor="middle">360° distance field</text><text class="d-small" x="617" y="124" text-anchor="middle">free space</text>
+      <path class="d-dash" d="M203 132v16h414v-16"/>
+      <text class="d-small" x="410" y="162" text-anchor="middle">from the occupancy output</text>
+    </g>
+  </svg>
+  <div class="step" data-label="Image input"><h4>Image input</h4><p>"8 Cameras x Surround View (360° coverage)." "Images are rectified and fed into the backbone." <span class="tag">L23 p6</span> The figure is labelled "Image input: 4 channel, no ISP". <span class="tag">L23 p3</span> <span class="tag add">added</span> ISP is the camera's image signal processor; "no ISP" means the network reads near-raw sensor data. Another slide says "12-bit raw images". <span class="tag">L21 p23</span></p></div>
+  <div class="step" data-label="Featurizers"><h4>Image featurizers: RegNets and BiFPNs</h4><p>RegNets (the backbone) extract "raw visual features" and are "optimized for latency and on-chip efficiency". BiFPNs (bidirectional feature pyramid networks) fuse "features at different scales (high-res details + low-res context)", so that "small objects (distant cars) and large objects (nearby trucks) are both captured". <span class="tag">L23 p6</span></p></div>
+  <div class="step" data-label="Spatial attention"><h4>Lift to 3D with spatial queries</h4><p>It "uses 3D Spatial Queries to 'look' at the 2D images". Each query asks: "What visual features from Camera A, B, and C correspond to this specific 3D point in space?" Result: "a rudimentary 3D feature cloud derived purely from 2D camera data". <span class="tag">L23 p6</span> This is the pull direction of <a href="4-bevformer.html">BEVFormer</a>, with queries at 3D points.</p></div>
+  <div class="step" data-label="Temporal alignment"><h4>Add memory</h4><p>"A single frame is noisy and can face occlusion (blind spots)." The module takes "Feature Volumes from previous time steps (t-1, t-2, …)" and "shifts the old features to align with the car's current position using the vehicle's trajectory (odometry)". Outcome: "a robust 4D Spatiotemporal Feature Volume. If a car is temporarily blocked from view, the 'memory' of it remains in the volume." <span class="tag">L23 p7</span> Shape [C, T, X, Y, Z]: C feature channels, T time steps, and three space axes.</p></div>
+  <div class="step" data-label="Deconvolutions"><h4>Upsample to a high-resolution volume</h4><p>"The network takes the small-scale features [C, T, X, Y, Z] and upsamples them immediately into the large-scale Volume Output." <span class="tag">L23 p7</span> The figure labels the result [C, 16X, 16Y, 16Z]: 16 times more cells along each space axis. "The Deconvolution restores the high resolution (16X, 16Y, 16Z) so the Planner has a detailed map to query against." <span class="tag">L23 p8</span></p></div>
+  <div class="step" data-label="Volume outputs"><h4>Volume outputs: "the dense map"</h4><p><strong>Occupancy</strong>: "probability of space being blocked". <strong>Occupancy flow</strong>: "3D motion vectors (distinguishes moving cars from parked ones)". <strong>Sub-voxel shape</strong>: "fine geometric details inside the voxel". The figure also has a 3D semantics volume. <span class="tag">L23 p3, p9</span></p></div>
+  <div class="step" data-label="Queryable outputs"><h4>Queryable outputs: "the pinpoint check"</h4><p>Query: "Is point (x, y, z) occupied?" Lookup: go to the volume "already computed and waiting in memory". Interpolation: grab "the feature vector at that exact spot". MLP: run "the tiny MLP to get the answer". <span class="tag">L23 p8</span> "Input: coordinate (x, y, z) = query. Output: occupancy probability &amp; semantics = answer from memory." <span class="tag">L4 p2</span></p></div>
+  <div class="step" data-label="Surface, distance"><h4>Surface outputs and the 360° distance field</h4><p>The surface outputs are "a specialized 2D representation of the ground": a height map and surface labels (details in layer 3). In the figure their arrow leaves the deconvolution block. The 360° distance field "is a safety layer derived from the 3D volume. It represents the immediate 'freespace' around the car"; its arrow "comes directly from the 'Occupancy' block". <span class="tag">L23 p12</span></p></div>
+</div>
+
+<div class="drill order" data-answer="Image input|RegNets + BiFPNs|Spatial attention|Temporal alignment|Deconvolutions|Volume outputs|Queryable outputs"><p class="prompt"><strong>Rebuild the pipeline.</strong> Tap the blocks in order.</p></div>
+
+<div class="win">"You run the slow part once so you can run the fast part (queries) thousands of times instantly." The slide's figures: the deconvolution "might take 10-20 milliseconds", an MLP query "takes microseconds". <span class="tag">L23 p8</span></div>
+
+<div class="q" data-correct="a" data-id="5bdc4d0">
+  <p class="prompt">What does the temporal alignment module use to line up old feature volumes with the present?</p>
+  <div class="opts">
+    <button data-opt="a">The vehicle's trajectory (odometry), to shift old features to the car's current position</button>
+    <button data-opt="b">LiDAR sweeps recorded at the same time</button>
+    <button data-opt="c">A high-definition map of the road</button>
+    <button data-opt="d">Nothing: old volumes are added without alignment</button>
+  </div>
+  <div class="explain">"Ego-Motion Compensation: shifts the old features to align with the car's current position using the vehicle's trajectory (odometry)." The network is vision-only, so there is no LiDAR to use.</div>
+</div>
+
+<div class="q" data-correct="c" data-id="a985c85">
+  <p class="prompt">Which block turns the features [C, T, X, Y, Z] into a volume of [C, 16X, 16Y, 16Z]?</p>
+  <div class="opts">
+    <button data-opt="a">The BiFPNs</button>
+    <button data-opt="b">Spatial attention</button>
+    <button data-opt="c">The deconvolutions</button>
+    <button data-opt="d">The MLP of the queryable outputs</button>
+  </div>
+  <div class="explain">Deconvolution upsamples: 16 times more cells along each space axis. BiFPNs work on 2D image features, before anything is in 3D. The MLP answers one point at a time.</div>
+</div>
+
+<div class="q" data-correct="b" data-id="5036a10">
+  <p class="prompt">Per the slides, what happens when the planner asks "is point (x, y, z) occupied?"</p>
+  <div class="opts">
+    <button data-opt="a">The whole network runs again for that point</button>
+    <button data-opt="b">The feature at that point is read from the volume in memory by interpolation, and a tiny MLP turns it into the answer</button>
+    <button data-opt="c">The nearest detected 3D box is returned</button>
+    <button data-opt="d">The eight images are searched for the pixel that shows that point</button>
+  </div>
+  <div class="explain">Lookup, interpolation, MLP. The expensive volume is computed once; each query after that costs only an MLP call.</div>
+</div>
+</details>
+
+<details class="layer">
+<summary><span class="ln">3</span>Exam detail</summary>
+
+<h3>Why store features and not answers</h3>
+<ul>
+  <li>"Storing a high-res 3D grid (e.g., 1000^3 voxels) is too memory-heavy for an embedded chip." <span class="tag">L23 p7</span></li>
+  <li>"Efficiency via Implicit Neural Representations": "the system stores a coarse grid of abstract Feature Vectors (not simple occupancy probabilities)". On a query it "samples the nearest feature vectors", "feeds them into a tiny MLP", and the MLP "outputs the precise Occupancy &amp; Semantics for that point". <span class="tag">L23 p9</span></li>
+  <li>"Key Benefit: Infinite resolution queries from finite memory storage." "Continuous Occupancy Probability: No 'jagged' edges; smooth surface estimation." <span class="tag">L23 p9</span></li>
+</ul>
+<p class="aside"><span class="tag add">added precision</span> The slides differ on what is kept: the upsampled "High-Resolution Volume is what is 'saved' (held in VRAM)" <span class="tag">L23 p7</span>, or "a coarse grid of abstract Feature Vectors" <span class="tag">L23 p9</span>. Both agree that features are stored and the MLP decodes them only where asked. "Implicit" means the scene is held as a function you can evaluate at any point.</p>
+
+<h3>The four output families</h3>
+<div class="scroll"><table>
+  <tr><th>Output</th><th>What it is</th><th>What it is for</th></tr>
+  <tr><td>Volume outputs</td><td>3D voxel grid "for the whole world": occupancy, occupancy flow, sub-voxel shape</td><td>"The Dense Map: What the Planner Sees"</td></tr>
+  <tr><td>Queryable outputs</td><td>An MLP evaluated at any (x, y, z): continuous occupancy probability and semantics</td><td>"Allows the driving policy to query specific potential trajectories to check for collision risks"</td></tr>
+  <tr><td>Surface outputs</td><td>2D, ground only. Geometry: a "Dense Height Map", a z for every (x, y). Semantics: asphalt, grass, curb, painted lane line</td><td>"A generic voxel grid is blocky." A "smooth, continuous surface" for "hills, dips, speed bumps, and banked turns"</td></tr>
+  <tr><td>360° distance field</td><td>"Safety layer derived from the 3D volume"</td><td>The "immediate 'freespace' around the car"</td></tr>
+</table></div>
+<p><span class="tag">L23 p9, p12</span> The slide says the trajectory check runs "at millimetric precision". That is the slide's wording, not a measured figure.</p>
+
+<h3>"The New Giant Head"</h3>
+<p>The slides call the occupancy network "The New Giant Head" of the HydraNet. The other "'Heads' of the Hydra branch off to the right of the BiFPNs, parallel to the 'Spatial Attention' block": "dozens of other 'heads'" that are "not shown in this specific diagram", such as traffic light detection, lane line detection and static object detection. <span class="tag">L23 p10</span> So the image featurizers are shared.</p>
+
+<h3>What the planner uses</h3>
+<ul>
+  <li>"Planning consumes a spatial memory." <span class="tag">L3 p7</span> The case-study slide describes the planner as "the Monte-Carlo combined with a Neural Network", fed by the vector space. <span class="tag">L3 p10</span></li>
+  <li>From the occupancy network: the dense volume, point queries along candidate trajectories, the road surface and the distance field (table above).</li>
+  <li>After the move to end-to-end driving, the slides say the system "still maintains a modular logic structure underneath for safety, utilizing a separate occupancy network and vector lane networks to feed the AI and establish guardrails". <span class="tag">L4 p10</span> See <a href="../m6/4-world-models-industry.html">6.4</a>.</li>
+  <li>"Tesla prioritizes occupancy over depth maps": "the autonomy object is a world model, not a pretty depth visualization". And a caution: "Public FSD is still described by Tesla as supervised and requiring active driver attention." <span class="tag">L21 p23</span></li>
+</ul>
+
+<h3>Other production stacks on the slides</h3>
+<svg class="diagram" viewBox="0 0 680 160" role="img" aria-label="Xpeng's two perception generations. Perception 1.0: images, 2D perception, multi-camera 2D results, sensor fusion by human-crafted rules, BEV 3D results. Perception 2.0: images go into XNet, one BEV perception network, which outputs BEV 3D results. Both feed prediction, then planning and control.">
+  <text class="d-small" x="2" y="12">Perception 1.0</text>
+  <rect class="d-box" x="2" y="20" width="70" height="42" rx="4"/><text class="d-text" x="37" y="46" text-anchor="middle">Images</text>
+  <rect class="d-box" x="86" y="20" width="102" height="42" rx="4"/><text class="d-text" x="137" y="38" text-anchor="middle">2D perception</text><text class="d-small" x="137" y="54" text-anchor="middle">neural network</text>
+  <rect class="d-box" x="202" y="20" width="106" height="42" rx="4"/><text class="d-text" x="255" y="38" text-anchor="middle">Multicamera</text><text class="d-text" x="255" y="54" text-anchor="middle">2D results</text>
+  <rect class="d-box" x="322" y="20" width="106" height="42" rx="4"/><text class="d-text" x="375" y="38" text-anchor="middle">Sensor fusion</text><text class="d-small" x="375" y="54" text-anchor="middle">human-crafted rules</text>
+  <rect class="d-box" x="442" y="20" width="76" height="42" rx="4"/><text class="d-text" x="480" y="38" text-anchor="middle">BEV 3D</text><text class="d-text" x="480" y="54" text-anchor="middle">results</text>
+  <path class="d-line" d="M72 41h14M188 41h14M308 41h14M428 41h14"/>
+  <rect class="d-box" x="2" y="98" width="70" height="42" rx="4"/><text class="d-text" x="37" y="124" text-anchor="middle">Images</text>
+  <rect class="d-box" x="86" y="98" width="342" height="42" rx="4" style="stroke:var(--accent);stroke-width:2.5"/><text class="d-acc-text" x="257" y="116" text-anchor="middle">XNet (BEV perception)</text><text class="d-small" x="257" y="132" text-anchor="middle">one data-driven neural network</text>
+  <rect class="d-box" x="442" y="98" width="76" height="42" rx="4"/><text class="d-text" x="480" y="116" text-anchor="middle">BEV 3D</text><text class="d-text" x="480" y="132" text-anchor="middle">results</text>
+  <path class="d-line" d="M72 119h14M428 119h14"/>
+  <text class="d-small" x="2" y="156">Perception 2.0</text>
+  <path class="d-line" d="M518 41h10v39h10M518 119h10V80"/>
+  <rect class="d-box" x="538" y="60" width="66" height="40" rx="4"/><text class="d-small" x="571" y="84" text-anchor="middle">Prediction</text>
+  <path class="d-line" d="M604 80h8"/>
+  <rect class="d-box" x="612" y="60" width="66" height="40" rx="4"/><text class="d-small" x="645" y="77" text-anchor="middle">Planning</text><text class="d-small" x="645" y="91" text-anchor="middle">and control</text>
+</svg>
+<p class="caption">Xpeng's two generations, redrawn from <span class="tag">L23 p22</span>. The detect-in-2D-then-fuse-by-rules chain is replaced by one BEV network. <span class="tag add">my reading</span> It is the same move as Tesla's "Per-camera Detect-Then-Fuse =&gt; Vector Space". <span class="tag">L3 p10</span></p>
+
+<div class="compare" data-title="Pick two stacks" data-a="Tesla" data-b="Xpeng XNGP">
+<script type="application/json">
+{"axes":["Sensors named on the slides","Compute named on the slides","Perception design named on the slides","What the slides do not give"],
+ "items":{
+  "Tesla":["8 cameras with 360° coverage; the occupancy network is 'vision-only'. The 2021 slide also lists 12 sonars and 1 radar","Tesla's own chip: each 'performs up to 72 trillion operations per second (or TOPS)'","HydraNet (shared backbone, many heads) plus the Occupancy Network: 3D spatial queries, temporal alignment, deconvolution, a queryable MLP","Any accuracy figure. 'Not a complete published system'"],
+  "Xpeng XNGP":["'dual-LiDAR system, 8-megapixel HD cameras'","'508 TOPS'","XNet (BEV perception): per-camera backbones → multi-scale features → BEV view transformer → temporal module → a dynamic decoder and a static decoder","How the LiDARs enter (the XNet figure shows camera inputs only). Any accuracy figure"],
+  "Xiaomi SU7 Max":["'one LiDAR, eleven high-definition cameras, three millimeter-wave radars, and twelve ultrasonic radars'","'Two NVIDIA Orin high-performance chips with a combined computing power of 508TOPS'","Figure labels only: 'Adaptive BEV', 'AI road modeling' and 'Super-Resolution Occupancy Network', under an 'End-to-End Sensing and Decision-making AI model'","What is inside any of those blocks. Any accuracy figure"]}}
+</script>
+</div>
+<p><span class="tag">L3 p9, p11 · L23 p5–6, p22–23</span> From the Xpeng figure: the dynamic decoder outputs "pose | size | velocity | trajectory | prediction", the static decoder "lane line | road boundary | stopline". Its timeline: "City NGP … with HD Map" (2022.9), then "XNGP … with transformer + BEV Architecture" (2023.3).</p>
+<p class="aside"><span class="tag add">how far to trust this</span> These are company presentation slides. They name blocks and hardware and give no benchmark results. TOPS counts chip operations per second, not how well a car drives. On the exam, state what each stack is <em>described as</em>.</p>
+
+<div class="q written" data-id="b089a06">
+  <p class="prompt">You are asked to explain Tesla's occupancy network, as the slides present it, to a new planning engineer.</p>
+  <div class="part">
+    <p class="pp">(a) Explain why a flat BEV map was not enough, and what the occupancy network predicts instead.</p>
+    <textarea></textarea>
+    <ul class="rubric">
+      <li>BEV networks flatten the world into a 2D plane</li>
+      <li>They struggle with overhanging obstacles, variable ground height, or arbitrary objects such as debris (any two)</li>
+      <li>Goal: a volumetric 3D world model that predicts occupancy for every point in space, not just the road surface</li>
+      <li>A vision-only, voxel-based network, running beside the HydraNet</li>
+    </ul>
+  </div>
+  <div class="part">
+    <p class="pp">(b) Explain the strategy that lets the planner ask about any point without storing a huge grid of answers.</p>
+    <textarea></textarea>
+    <ul class="rubric">
+      <li>A high-resolution grid of answers is too memory-heavy for an embedded chip</li>
+      <li>Store feature vectors (a feature volume), not occupancy probabilities</li>
+      <li>On a query (x, y, z): sample or interpolate the nearby features and run a tiny MLP, which outputs occupancy and semantics</li>
+      <li>The slow part runs once; queries are fast and can be repeated many times ("infinite resolution queries from finite memory storage")</li>
+    </ul>
+  </div>
+  <div class="part">
+    <p class="pp">(c) Contrast the volume outputs with the surface outputs.</p>
+    <textarea></textarea>
+    <ul class="rubric">
+      <li>Volume outputs: a 3D voxel grid for the whole world (occupancy, occupancy flow, sub-voxel shape)</li>
+      <li>Surface outputs: a specialised 2D representation of the ground only</li>
+      <li>Surface geometry is a dense height map (a z for every x, y), plus surface semantics such as asphalt, grass, curb</li>
+      <li>Needed because a voxel grid is blocky; the surface is smooth and continuous for hills, dips and speed bumps</li>
+    </ul>
+  </div>
+  <div class="explain">One sentence that ties it together: the network turns eight camera videos into a remembered 3D feature volume, and everything the planner needs (dense map, point checks, road surface, free space) is read out of that one volume.</div>
+</div>
+</details>
+
+<div class="dots">
+  <b class="hd">Connect the dots</b>
+  <ul>
+    <li><strong>Queries that pull.</strong> Tesla's 3D spatial queries are the top-down lift of <a href="4-bevformer.html">BEVFormer</a> and <a href="6-occupancy-architectures.html">TPVFormer</a>, as opposed to the push of <a href="1-lss.html">LSS</a>.</li>
+    <li><strong>Ego-motion alignment.</strong> The same step as in BEVFormer, StreamPETR and <a href="8-petrv2-bevfusion.html">PETRv2</a>: move the past into today's frame before using it.</li>
+    <li><strong>Most of space is empty.</strong> <a href="7-efficient-panoptic-occupancy.html">5.7</a> saves memory with sparse or flattened grids. Here the saving comes from storing features and decoding only where asked.</li>
+    <li><strong>One backbone, many heads.</strong> HydraNet is multi-task learning; <a href="../m6/1-uniad.html">UniAD</a> chains the tasks towards planning, and the occupancy network stays on as a guardrail in the end-to-end stacks of <a href="../m6/4-world-models-industry.html">6.4</a>.</li>
+    <li><strong>Depth or occupancy.</strong> Module 4 predicts a depth per pixel. The slides' view of this stack: depth is "a geometric ingredient", occupancy is what the planner consumes. See <a href="../m4/index.html">Module 4</a>.</li>
+  </ul>
+</div>
+
+<p class="score"></p>
+<nav class="lessons"><a href="8-petrv2-bevfusion.html">← PETRv2 and BEVFusion</a><a href="quiz-b.html">Module 5 quiz B →</a></nav>
+
+</main>
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  var cv = document.getElementById("qy"), sl = document.getElementById("qy-s"), read = document.getElementById("qy-read");
+  var NX = 12, NY = 6, V = [];
+  for (var i = 0; i < NX; i++) { V[i] = []; for (var j = 0; j < NY; j++) {
+    var d = Math.hypot(i + 0.5 - 7.0, j + 0.5 - 3.6);
+    V[i][j] = Math.round(Math.max(0, Math.min(1, 1.25 - d / 1.7)) * 10) / 10;
+  } }
+  function vox(x, y) { return V[Math.min(NX - 1, Math.floor(x))][Math.min(NY - 1, Math.floor(y))]; }
+  function at(i, j) { return V[Math.max(0, Math.min(NX - 1, i))][Math.max(0, Math.min(NY - 1, j))]; }
+  function smooth(x, y) {
+    var fx = x - 0.5, fy = y - 0.5, i = Math.floor(fx), j = Math.floor(fy), a = fx - i, b = fy - j;
+    return (1 - a) * (1 - b) * at(i, j) + a * (1 - b) * at(i + 1, j) + (1 - a) * b * at(i, j + 1) + a * b * at(i + 1, j + 1);
+  }
+  var redraw = FG.canvas(cv, function (ctx, w, h) {
+    var fg = FG.css("--fg"), mu = FG.css("--muted"), ac = FG.css("--accent"), rl = FG.css("--rule"), bg = FG.css("--bg");
+    var pad = 8, s = (w - 2 * pad) / NX, top = 18, f = w < 460 ? 10 : 12, y = +sl.value;
+    ctx.font = f + "px sans-serif"; ctx.textBaseline = "alphabetic"; ctx.textAlign = "left";
+    ctx.fillStyle = mu; ctx.fillText("Stored grid from above. Stronger colour = more likely occupied.", pad, 12);
+    for (var i = 0; i < NX; i++) for (var j = 0; j < NY; j++) {
+      ctx.fillStyle = FG.mix(bg, ac, V[i][j] * 0.85); ctx.fillRect(pad + i * s, top + j * s, s, s);
+      ctx.strokeStyle = rl; ctx.lineWidth = 1; ctx.strokeRect(pad + i * s, top + j * s, s, s);
+      if (V[i][j] > 0) { ctx.fillStyle = fg; ctx.textAlign = "center"; ctx.fillText(V[i][j].toFixed(1), pad + (i + 0.5) * s, top + (j + 0.5) * s + f / 3); ctx.textAlign = "left"; }
+    }
+    var py = top + y * s;
+    ctx.strokeStyle = fg; ctx.lineWidth = 2; ctx.setLineDash([6, 4]); ctx.beginPath(); ctx.moveTo(pad, py); ctx.lineTo(w - pad, py); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = fg; ctx.fillRect(pad, py - 4, 10, 8);
+    ctx.fillText("candidate path →", pad + 14, py - 5);
+    // occupancy along the path
+    var p0 = top + NY * s + f + 12, ph = Math.max(60, 0.14 * w), N = 240, mv = 0, ms = 0, k, x;
+    ctx.fillStyle = mu; ctx.fillText("Occupancy along the path (0 at the bottom, 1 at the top)", pad, p0 - 5);
+    ctx.strokeStyle = rl; ctx.lineWidth = 1; ctx.strokeRect(pad, p0, w - 2 * pad, ph);
+    ctx.strokeStyle = mu; ctx.lineWidth = 2; ctx.setLineDash([5, 3]); ctx.beginPath();
+    for (k = 0; k <= N; k++) { x = NX * k / N * 0.9999; var a = vox(x, y); mv = Math.max(mv, a); ctx[k ? "lineTo" : "moveTo"](pad + x * s, p0 + ph - a * (ph - 4) - 2); }
+    ctx.stroke(); ctx.setLineDash([]);
+    ctx.strokeStyle = ac; ctx.lineWidth = 2.5; ctx.beginPath();
+    for (k = 0; k <= N; k++) { x = NX * k / N * 0.9999; var b = smooth(x, y); ms = Math.max(ms, b); ctx[k ? "lineTo" : "moveTo"](pad + x * s, p0 + ph - b * (ph - 4) - 2); }
+    ctx.stroke();
+    ctx.fillStyle = mu; ctx.fillText("- - blocky: read the cell", pad, p0 + ph + f + 4);
+    ctx.fillStyle = ac; ctx.textAlign = "right"; ctx.fillText("— smooth: query the point", w - pad, p0 + ph + f + 4); ctx.textAlign = "left";
+    read.textContent = "Path " + y.toFixed(1) + " m from the top edge of the grid.\n" +
+      "Highest occupancy on the path: cell read-out " + mv.toFixed(2) + " · point query " + ms.toFixed(2) + "\n" +
+      "Move the slider one step (0.1 m): the cell read-out only changes when the path enters a new row of cells.";
+  }, function (w) { var s = (w - 16) / NX, f = w < 460 ? 10 : 12; return (18 + NY * s + f + 12 + Math.max(60, 0.14 * w) + f + 12) / w; });
+  sl.addEventListener("input", redraw);
+});
+</script>
+</body>
+</html>

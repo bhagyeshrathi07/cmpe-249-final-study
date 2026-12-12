@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>6.4 World models and industry systems</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/guide.js" defer></script>
+</head>
+<body data-page="m6-4" data-path="m6/4-world-models-industry.html" data-root="../">
+<main>
+
+<p class="crumbs"><a href="../index.html">Guide</a> › <a href="index.html">Module 6</a> › Topic 4 of 4</p>
+<p class="kicker">Module 6 · World models and industry evidence · slides L25 p9, p11–14 · L26 p22–23, p26, p28–32 · L5 p9–11 <span class="tag add">added in this fork</span></p>
+<h1>World models and industry systems</h1>
+<p class="subtitle">A learned model can drive the car, simulate the world for the car, or predict a compact future for the planner. Three jobs, not one.</p>
+
+<div class="fit">
+  <b class="hd">Where this fits</b>
+  <div class="flow"><span>Fleet data</span><i>→</i><span>Policy / VLA</span><i>→</i><span class="here">World-model simulator</span><i>→</i><span class="here">Evaluate</span><i>→</i><span>Target next failures</span></div>
+  <dl>
+    <dt>Builds on</dt><dd>The <a href="3-vla-driving.html">VLA policies</a> (EMMA, MindVLA, Alpamayo and the latency budget are taught there) and the <a href="2-planning-after-uniad.html">diffusion planner</a>.</dd>
+    <dt>Feeds</dt><dd>The <a href="quiz.html">module quiz</a>. This is the last stop on the course path.</dd>
+    <dt>Why driving needs it</dt><dd>"Safety needs closed-loop evaluation, not only open-loop prediction metrics." <span class="tag">L5 p10</span></dd>
+  </dl>
+</div>
+
+<details class="layer" open>
+<summary><span class="ln">1</span>Big picture</summary>
+
+<p>"World model" is used for more than one thing in the last lecture. The slides sort it out by asking what job the model does. <span class="tag">L26 p28–30</span></p>
+<ul>
+  <li><strong>Policy.</strong> The model that drives. It "learns perception-to-action behavior; may be modular, E2E, VLA, or hierarchical". <span class="tag">L5 p9</span> A VLA (vision-language-action model) is one kind.</li>
+  <li><strong>World model as simulator.</strong> A model that generates what the sensors would see next. XPENG's X-World: "Camera history and proposed actions condition future multi-view video." It is "a simulator supporting VLA development and evaluation". <span class="tag">L26 p28</span></li>
+  <li><strong>Predictor of compact futures.</strong> A small world model placed inside the driving model. XPENG's X-Mind predicts a compact sketch of the future, and "the planner can read that predicted representation". <span class="tag">L26 p29</span></li>
+</ul>
+
+<svg class="diagram" viewBox="0 0 680 232" role="img" aria-label="Three roles: a policy maps sensor input to a trajectory; a world model simulator maps camera history and proposed actions to future sensor observations; a compact-future predictor sits inside the driving model and feeds the planner">
+  <text class="d-acc-text" x="2" y="14">Policy / VLA</text>
+  <rect class="d-box" x="2" y="22" width="150" height="38" rx="4"/><text class="d-text" x="77" y="38" text-anchor="middle">Sensors + route</text><text class="d-small" x="77" y="53" text-anchor="middle">real observations</text>
+  <path class="d-line" d="M152 41h40"/>
+  <rect class="d-box d-accent" x="192" y="22" width="150" height="38" rx="4"/><text class="d-text" x="267" y="45" text-anchor="middle">Policy</text>
+  <path class="d-line" d="M342 41h40"/>
+  <rect class="d-box" x="382" y="22" width="150" height="38" rx="4"/><text class="d-text" x="457" y="45" text-anchor="middle">Trajectory</text>
+
+  <text class="d-acc-text" x="2" y="92">World model as simulator</text>
+  <rect class="d-box" x="2" y="100" width="150" height="38" rx="4"/><text class="d-text" x="77" y="116" text-anchor="middle">Camera history</text><text class="d-small" x="77" y="131" text-anchor="middle">+ proposed actions</text>
+  <path class="d-line" d="M152 119h40"/>
+  <rect class="d-box d-accent" x="192" y="100" width="150" height="38" rx="4"/><text class="d-text" x="267" y="123" text-anchor="middle">World model</text>
+  <path class="d-line" d="M342 119h40"/>
+  <rect class="d-box" x="382" y="100" width="150" height="38" rx="4"/><text class="d-text" x="457" y="116" text-anchor="middle">Future observations</text><text class="d-small" x="457" y="131" text-anchor="middle">generated video / lidar</text>
+  <path class="d-dash" d="M532 119h40"/><text class="d-small" x="578" y="116">shown to the</text><text class="d-small" x="578" y="129">policy under test</text>
+
+  <text class="d-acc-text" x="2" y="170">Predictor of compact futures</text>
+  <rect class="d-box" x="2" y="178" width="130" height="38" rx="4"/><text class="d-text" x="67" y="201" text-anchor="middle">Current features</text>
+  <path class="d-line" d="M132 197h28"/>
+  <rect class="d-box d-accent" x="160" y="178" width="170" height="38" rx="4"/><text class="d-text" x="245" y="194" text-anchor="middle">Predictive world model</text><text class="d-small" x="245" y="209" text-anchor="middle">inside the driving model</text>
+  <path class="d-line" d="M330 197h28"/>
+  <rect class="d-box" x="358" y="178" width="130" height="38" rx="4"/><text class="d-text" x="423" y="194" text-anchor="middle">Compact future</text><text class="d-small" x="423" y="209" text-anchor="middle">features, not pixels</text>
+  <path class="d-line" d="M488 197h28"/>
+  <rect class="d-box" x="516" y="178" width="76" height="38" rx="4"/><text class="d-text" x="554" y="201" text-anchor="middle">Planner</text>
+  <path class="d-line" d="M592 197h22"/><text class="d-small" x="618" y="201">ego plan</text>
+</svg>
+<p class="caption">Redrawn from the three slides' one-line summaries. <span class="tag">L26 p28–30</span> The dashed arrow is the loop explained in layer 2.</p>
+
+<div class="win">"X-World generates simulator observations. X-Mind supplies predictive representations to a planner." <span class="tag">L26 p29</span> "A generative simulator and the deployed driving policy have different jobs." <span class="tag">L26 p30</span></div>
+
+<div class="q" data-correct="f" data-id="05879f1">
+  <p class="prompt">On the slides, X-World is the model that outputs the car's driving trajectory.</p>
+  <div class="opts tf"><button data-opt="t">True</button><button data-opt="f">False</button></div>
+  <div class="explain">False. X-World is "a controllable multi-camera video simulator". It outputs future video, and "the policy supplies future ego actions".</div>
+</div>
+
+<div class="q" data-correct="t" data-id="a7b9bc8">
+  <p class="prompt">X-Mind places a predictive world model inside the driving model, and the planner reads what it predicts.</p>
+  <div class="opts tf"><button data-opt="t">True</button><button data-opt="f">False</button></div>
+  <div class="explain">True. "Embed a predictive world model within the driving model" and "condition planning on the anticipated physical future".</div>
+</div>
+</details>
+
+<details class="layer">
+<summary><span class="ln">2</span>How it works</summary>
+
+<h3>Why a policy needs a simulator at all</h3>
+<p>An <strong>open-loop</strong> test replays a recorded drive and compares the policy's output with what the human did. The recording never reacts to the policy. A <strong>closed-loop</strong> test lets the policy's own action decide what it sees next. <span class="tag add">added precision</span> The slides use both terms without defining them: "open-loop scores can miss closed-loop failure modes". <span class="tag">L2 p12</span></p>
+
+<div class="demo">
+  <b class="hd">Demo: the same small error, tested two ways</b>
+  <div class="ctl"><span class="seg" id="lp-mode"><button data-v="open" class="on">Open-loop</button><button data-v="closed">Closed-loop</button></span></div>
+  <canvas id="lp"></canvas>
+  <div class="ctl"><label>Policy's sideways error per step (cm) <input type="range" id="lp-b" min="0" max="10" value="5" step="1"></label></div>
+  <p class="read" id="lp-read"></p>
+  <p class="note"><span class="tag add">added for intuition</span> A toy: 20 steps of 2 m on a straight lane (sideways scale stretched), and a policy that steers slightly left at every step and never corrects. Real policies do correct, so real drift is not a straight line. What to notice: the open-loop number stays small because every step restarts from the recording. In closed loop the next frame must be <em>generated</em> for wherever the policy went. That is the simulator's job.</p>
+</div>
+
+<h3>The loop around a world-model simulator</h3>
+<div class="stepper">
+  <svg class="diagram" viewBox="0 0 680 150" role="img" aria-label="Closed loop: the policy proposes actions, engineers set controls, the world model generates future observations that go back to the policy, consequences are measured, and failures are targeted next">
+    <g data-s="1"><rect class="d-box" x="2" y="56" width="110" height="40" rx="4"/><text class="d-text" x="57" y="73" text-anchor="middle">Policy</text><text class="d-small" x="57" y="88" text-anchor="middle">under test</text><path class="d-line" d="M112 76h36"/><text class="d-small" x="130" y="50" text-anchor="middle">actions</text></g>
+    <g data-s="2"><rect class="d-box" x="148" y="4" width="130" height="34" rx="4"/><text class="d-text" x="213" y="19" text-anchor="middle">Controls</text><text class="d-small" x="213" y="32" text-anchor="middle">scene, agents, language</text><path class="d-line" d="M213 38v18"/></g>
+    <g data-s="3"><rect class="d-box d-accent" x="148" y="56" width="130" height="40" rx="4"/><text class="d-text" x="213" y="80" text-anchor="middle">World model</text><path class="d-line" d="M278 76h30"/><rect class="d-box" x="308" y="56" width="130" height="40" rx="4"/><text class="d-text" x="373" y="73" text-anchor="middle">Observations</text><text class="d-small" x="373" y="88" text-anchor="middle">generated video / lidar</text><path class="d-dash" d="M373 96v34H57V96"/><text class="d-small" x="215" y="144" text-anchor="middle">back to the policy, in its own sensor format</text></g>
+    <g data-s="4"><path class="d-line" d="M438 76h28"/><rect class="d-box" x="466" y="56" width="104" height="40" rx="4"/><text class="d-text" x="518" y="73" text-anchor="middle">Measure</text><text class="d-small" x="518" y="88" text-anchor="middle">consequences</text></g>
+    <g data-s="5"><path class="d-line" d="M570 76h22"/><rect class="d-box" x="592" y="56" width="86" height="40" rx="4"/><text class="d-text" x="635" y="73" text-anchor="middle">Improve</text><text class="d-small" x="635" y="88" text-anchor="middle">next failures</text></g>
+  </svg>
+  <div class="step" data-label="Act"><h4>The policy proposes actions</h4><p>X-World's subtitle: "the policy supplies future ego actions". The simulator does not decide where the car goes. <span class="tag">L26 p28</span></p></div>
+  <div class="step" data-label="Control"><h4>Engineers set the scene</h4><p>X-World: "Agents, road structure, camera geometry, and appearance can guide generation." Waymo World Model: "Control actions, scene layouts, and language-based variations." <span class="tag">L26 p28, p30</span></p></div>
+  <div class="step" data-label="Generate"><h4>The world model generates what the sensors would see</h4><p>X-World outputs "future multi-view video"; its figure shows seven camera views in and the same seven out. The Waymo World Model generates "aligned camera and lidar observations". The lesson: "A simulator must match the policy's sensor interface." <span class="tag">L26 p28, p30</span></p></div>
+  <div class="step" data-label="Measure"><h4>Score what happened</h4><p>Realistic video is not a verdict. "Policy validation still needs reliable consequence measurements." <span class="tag">L26 p30</span> And "generated worlds must be validated before being trusted". <span class="tag">L5 p10</span></p></div>
+  <div class="step" data-label="Improve"><h4>Feed the result back into training</h4><p>"Controlled variants help repeat and extend difficult scenarios." <span class="tag">L26 p30</span> NVIDIA's workflow: "post-train with action-dependent simulation feedback". <span class="tag">L26 p25</span> The slides call this "RL post-training; world models as simulators". <span class="tag">L26 p26</span> <span class="tag add">added for intuition</span> RL (reinforcement learning) learns from the outcomes of the model's own actions.</p></div>
+</div>
+
+<h3>The other role: predict features, then plan</h3>
+<p>X-Mind's one-line formula: <strong>"Current features + predictive world representation → scene-conditioned ego plan"</strong>. Why features and not video? "Pixels contain texture that may be irrelevant to the next maneuver. A compact future sketch can emphasize traffic evolution." It uses "recurrent block diffusion to refine a compact sketch". The slide marks this a "company-disclosed design" and gives no further detail. <span class="tag">L26 p29</span></p>
+
+<div class="compare" data-title="Pick two systems" data-a="X-World" data-b="X-Mind">
+<script type="application/json">
+{"axes":["Role","What goes in","What comes out","What the slide says it is for","Source named on the slide"],
+ "items":{
+  "VLA policy (Alpamayo 2 Edge)":["Policy: 'reasoning plus a diffusion action expert'","'Surround observations and navigation feed an adaptive reasoning backbone'","'Continuous future driving trajectories'","'An industrial development model'. 'Public weights and recipes make this a useful implementation reference'","NVIDIA official model card and technical blog, November 2026"],
+  "X-World":["World model as simulator: 'a controllable multi-camera video simulator'","'Camera history and proposed actions', plus controls: agents, road structure, camera geometry, appearance","'Future multi-view video'","'A simulator supporting VLA development and evaluation'","XPENG technical report, March 2026"],
+  "Waymo World Model":["World model as simulator: 'action-controlled, multi-sensor simulation'","'Driving inputs + scene / language controls'","'Camera and lidar simulation outputs', aligned with each other","'Controlled variants help repeat and extend difficult scenarios'","Waymo official engineering blog, February 2026. 'Adapted from Genie 3', a general-purpose world model"],
+  "X-Mind":["Predictor of compact futures: 'embed a predictive world model within the driving model'","'Current features'","A 'predictive world representation' (a compact future sketch) that the planner reads; then a 'scene-conditioned ego plan'","'Condition planning on the anticipated physical future'","XPENG official technical overview, June 2026. 'Company-disclosed design'"],
+  "V15 Reality View":["Neither policy nor simulator: 'a short generative-visualization case'","Not stated on the slide","'A coherent virtual camera view', synthesized by 'a conditional generator'","'An observation exercise': compare 'temporal consistency, geometry, and display latency with driving behavior'","Tesla official V15 launch video, November 2026"]}}
+</script>
+</div>
+
+<div class="drill sort" data-bins="Policy / VLA|Simulator|Compact-future predictor">
+  <p class="prompt"><strong>Sort them by role.</strong> Which job does each one do on the slides?</p>
+  <span data-bin="Simulator" data-why="'A controllable multi-camera video simulator'. The policy supplies the actions.">X-World</span>
+  <span data-bin="Policy / VLA" data-why="A reasoning backbone plus a diffusion action expert that outputs driving trajectories.">Alpamayo 2 Edge</span>
+  <span data-bin="Compact-future predictor" data-why="'Predict compact futures before planning'; it sits inside the driving model.">X-Mind</span>
+  <span data-bin="Simulator" data-why="'Action-controlled, multi-sensor simulation': camera and lidar outputs.">Waymo World Model</span>
+  <span data-bin="Policy / VLA" data-why="Waymo's driving model: it outputs ego waypoints. Not the Waymo World Model.">EMMA</span>
+  <span data-bin="Simulator" data-why="The annual disclosure describes 'a proprietary world model for simulation and training'.">Li Auto's world model</span>
+  <span data-bin="Policy / VLA" data-why="A research VLA: language, continuous actions and memory in; planned trajectory out.">MindVLA-U1</span>
+</div>
+
+<div class="q" data-correct="b" data-id="904d61c">
+  <p class="prompt">Which sentence gives the slides' contrast between X-World and X-Mind?</p>
+  <div class="opts">
+    <button data-opt="a">X-World plans the trajectory; X-Mind renders the video for the display</button>
+    <button data-opt="b">X-World generates simulator observations; X-Mind supplies predictive representations to a planner</button>
+    <button data-opt="c">X-World predicts compact features; X-Mind generates multi-camera video</button>
+    <button data-opt="d">They are two names for the same simulator at different sizes</button>
+  </div>
+  <div class="explain">The slide's closing line, word for word. Option c swaps them: the video simulator is X-World, the compact predictor is X-Mind.</div>
+</div>
+
+<div class="q" data-correct="d" data-id="00137ff">
+  <p class="prompt">Which reason does the slide give for X-Mind predicting compact features instead of future pixels?</p>
+  <div class="opts">
+    <button data-opt="a">Diffusion cannot generate video</button>
+    <button data-opt="b">A simulator must match the policy's sensor interface</button>
+    <button data-opt="c">The car has no cameras to compare against</button>
+    <button data-opt="d">Pixels contain texture that may be irrelevant to the next maneuver</button>
+  </div>
+  <div class="explain">"Pixels contain texture that may be irrelevant to the next maneuver. A compact future sketch can emphasize traffic evolution." Option b is true on the slides, but it is the lesson for simulators, which do output sensor data.</div>
+</div>
+
+<div class="q" data-correct="a" data-id="42bca52">
+  <p class="prompt">A world model generates realistic, aligned camera and lidar data for a hard scenario. According to the Waymo slide, what does validating a policy with it still need?</p>
+  <div class="opts">
+    <button data-opt="a">Reliable measurements of the consequences of the policy's actions</button>
+    <button data-opt="b">Nothing more: realistic sensor data is the validation</button>
+    <button data-opt="c">Fewer diffusion steps in the policy's action head</button>
+    <button data-opt="d">A text explanation from the policy for every action</button>
+  </div>
+  <div class="explain">"Policy validation still needs reliable consequence measurements." Generating the scene and judging the outcome are separate problems.</div>
+</div>
+</details>
+
+<details class="layer">
+<summary><span class="ln">3</span>Exam detail</summary>
+
+<h3>"World model" across the course</h3>
+<div class="scroll"><table>
+  <tr><th>Where</th><th>Slide's words</th><th>Sense</th></tr>
+  <tr><td>L22 p44</td><td>"a unified Volumetric 3D World Model that predicts occupancy for every point in space"</td><td>A representation of the scene <em>now</em> (<a href="../m5/5-occupancy-basics.html">occupancy</a>)</td></tr>
+  <tr><td>L21 p23</td><td>"The autonomy object is a world model, not a pretty depth visualization."</td><td>Same: the 3D scene state handed to planning</td></tr>
+  <tr><td>L24 p38</td><td>"Temporal/future occupancy": used for "world models, prediction, and planning"</td><td>The scene state pushed forward in time</td></tr>
+  <tr><td>L2 p3</td><td>"object lists → BEV state → tokenized multimodal trajectories → learned world dynamics"</td><td>A model of how the world changes</td></tr>
+  <tr><td>L5 p9, p11</td><td>"Digital twin of world"; "generate counterfactuals and stress tests: cut-ins, occlusions, unusual actors"</td><td>Simulator</td></tr>
+  <tr><td>L4 p11</td><td>"Level E: world model + policy, closed-loop learning"</td><td>Simulator paired with a policy</td></tr>
+  <tr><td>L26 p28–30</td><td>X-World, Waymo World Model; X-Mind</td><td>Simulator; predictor inside the policy</td></tr>
+</table></div>
+<p><span class="tag add">my inference</span> The "Sense" column is this guide's reading; the slides do not give one definition. In an answer, say which sense you mean.</p>
+
+<h3>Read the level of evidence</h3>
+<p>Company material comes at different levels. The Li Auto slide is titled "distinguish the product roadmap from the public paper". <span class="tag">L26 p22</span></p>
+<div class="scroll"><table>
+  <tr><th>Public material</th><th>What it explains</th><th>How to use it</th></tr>
+  <tr><td>GTC 2025 MindVLA talk</td><td>"A VLA direction for spatial understanding and driving behavior"</td><td>"Historical industrial motivation"</td></tr>
+  <tr><td>Annual disclosure</td><td>"VLA Driver and a proprietary world model for simulation and training"</td><td>"Company-level development workflow"</td></tr>
+  <tr><td>MindVLA-U1, May 2026</td><td>"A research architecture with language, continuous actions, and memory"</td><td>"An explicit method we can derive and inspect"</td></tr>
+  <tr><td>Production vehicle software</td><td>"A versioned deployed system with hardware and runtime constraints"</td><td>"Do not equate every research setting with the shipped stack"</td></tr>
+</table></div>
+<p>MindVLA-U1's figure: streaming memory, multi-view images, ego state, optional question text and random noise each pass an encoder into one shared backbone. Out come a text answer and a planned trajectory. "Shared attention supports language classification and continuous action regression." <span class="tag">L26 p23</span></p>
+
+<h3>Tesla: the loop, not the block diagram</h3>
+<p>The slide tells you to "focus on the data and optimization loop rather than an inferred V15 block diagram". <span class="tag">L26 p31</span></p>
+<div class="drill order" data-answer="Collect informative cases|Build supervision|Train|Evaluate|Target the next failures"><p class="prompt"><strong>Rebuild the loop.</strong> Tap the five stages in order.</p></div>
+<ul>
+  <li><strong>Data and evaluation:</strong> "Mine fleet clips that expose failure modes. Combine observations across time for richer supervision. Use regression suites, simulation, and hardware-aware testing."</li>
+  <li><strong>Policy improvement:</strong> "Tesla publicly reports an upgraded RL training stage." Its update "also discusses encoder and inference improvements".</li>
+  <li><strong>What is not public:</strong> "Exact V15 losses and the full action decoder remain unspecified."</li>
+</ul>
+<p>Earlier, FSD "after V12 (early 2024)" is described as an "end-to-end neural network—no traditional modules, 300k+ lines of C++ code removed". <span class="tag">L25 p9</span> <strong>Reality View</strong> is a display feature: "a conditional generator can synthesize a coherent virtual camera view". <span class="tag">L26 p32</span> The earlier Tesla stack is on <a href="../m5/9-tesla-occupancy-industry.html">its own page</a>.</p>
+
+<h3>Driving and robots now share a stack</h3>
+<div class="scroll"><table>
+  <tr><th>Shared now</th><th>Driving example</th><th>Robot example</th></tr>
+  <tr><td>VLM backbone + diffusion / flow action expert</td><td>Alpamayo (Cosmos-Reason backbone)</td><td>GR00T N1.x, π0, SmolVLA</td></tr>
+  <tr><td>Reasoning before acting</td><td>chain-of-causation traces</td><td>Gemini Robotics ER, π0.5 subtasks</td></tr>
+  <tr><td>RL post-training; world models as simulators</td><td>closed-loop RL, neural replay</td><td>RL in Isaac Lab, Cosmos</td></tr>
+  <tr><td><strong>Still different:</strong> data and action</td><td>fleet video, 2-D trajectory</td><td>teleop demos, 20–50 joints in contact</td></tr>
+</table></div>
+<p>"Why driving went end-to-end": "The long tail cannot be written rule by rule. Fleets supply data at a scale no lab can. No information lost at hand-designed interfaces." <span class="tag">L26 p26</span></p>
+
+<h3>End-to-end: what it buys and what it costs</h3>
+<div class="scroll"><table>
+  <tr><th>"What E2E buys you"</th><th>"What it costs"</th></tr>
+  <tr><td>"No information loss at hand-designed interfaces (scores, uncertainty, context survive)"</td><td>"Interpretability and debuggability ('why did it brake?')"</td></tr>
+  <tr><td>"One objective: every layer is optimised for driving, not for mAP"</td><td>"Data hunger: ChauffeurNet — '30 M examples are still not enough' for pure cloning"</td></tr>
+  <tr><td>"Scales with data instead of with hand-written rules"</td><td>"Causal confusion and shortcuts (ego status)"</td></tr>
+  <tr><td>"Shared features → less duplicated compute"</td><td>"Validation and safety cases are harder"</td></tr>
+</table></div>
+<p><strong>"The compromise most systems use":</strong> "Keep perception / prediction heads as auxiliary supervision and safety monitors, but let gradients flow end to end; add a rule-based or learned safety layer outside the network." <span class="tag">L25 p13</span></p>
+
+<div class="aside"><span class="tag">adjacent, skim</span> <strong>Early end-to-end (2018–2022).</strong> ChauffeurNet (rendered top-down input, waypoint heatmaps), Learning by Cheating (a front-camera student distilled from a teacher that sees ground-truth BEV), TransFuser (cameras + LiDAR BEV, a GRU gives 4 waypoints) and ST-P3 (6 cameras, sampled trajectories with a learned cost). "Pattern: monolithic networks with auxiliary heads; the planner is a regressor or heatmap decoder." "Legacy: privileged teacher → student (LBC) returns in 2025–26", for example in <a href="2-planning-after-uniad.html">Hydra-MDP</a>. <span class="tag">L25 p14</span></div>
+
+<p class="aside"><span class="tag">to be added</span> The Lecture 25 section slide lists "Evaluation: ego status, protocols, NAVSIM, Bench2Drive" <span class="tag">L25 p11</span>, but the deck ends before any slide explains them. What the slides do give on evaluation is quoted on this page: closed-loop over open-loop <span class="tag">L5 p10</span>, and "track open-loop metrics, closed-loop behavior, safety interventions, calibration, long-tail performance, and regressions". <span class="tag">L5 p11</span></p>
+
+<div class="q written" data-id="aeccd37">
+  <p class="prompt">A team has a VLA policy that scores well on recorded drives. Before release they want to test it with a generative world model, and they cite another company's keynote as proof the approach works in production.</p>
+  <div class="part">
+    <p class="pp">(a) Contrast the three roles a learned model plays on the slides: policy, world model as simulator, predictor of compact futures. Give one example each.</p>
+    <textarea></textarea>
+    <ul class="rubric">
+      <li>Policy: observations (and navigation) in, actions or a trajectory out; for example Alpamayo 2 Edge, EMMA or MindVLA-U1</li>
+      <li>Simulator: camera history plus proposed actions in, future sensor observations out; X-World (multi-view video) or the Waymo World Model (camera and lidar)</li>
+      <li>Compact-future predictor: inside the driving model; predicts a compact future representation that the planner reads; X-Mind</li>
+      <li>"A generative simulator and the deployed driving policy have different jobs"</li>
+    </ul>
+  </div>
+  <div class="part">
+    <p class="pp">(b) Explain why good scores on recorded drives are not enough, and what the simulator must provide.</p>
+    <textarea></textarea>
+    <ul class="rubric">
+      <li>"Safety needs closed-loop evaluation, not only open-loop prediction metrics"; open-loop scores can miss closed-loop failure modes</li>
+      <li>The simulator is conditioned on the policy's own actions ("the policy supplies future ego actions")</li>
+      <li>It "must match the policy's sensor interface" (for example aligned camera and lidar); controlled variants repeat and extend difficult scenarios</li>
+      <li>Still needed: reliable consequence measurements; generated worlds must be validated before being trusted</li>
+    </ul>
+  </div>
+  <div class="part">
+    <p class="pp">(c) Explain why the slides separate a company's keynote or paper from its shipped product. Use Li Auto and Tesla.</p>
+    <textarea></textarea>
+    <ul class="rubric">
+      <li>A keynote (GTC 2025 MindVLA talk) is "historical industrial motivation"; an annual disclosure shows the company-level workflow</li>
+      <li>A paper (MindVLA-U1) is "an explicit method we can derive and inspect"</li>
+      <li>Production software is "a versioned deployed system with hardware and runtime constraints": "do not equate every research setting with the shipped stack"</li>
+      <li>Tesla: "exact V15 losses and the full action decoder remain unspecified", so study the public data and optimization loop, not an inferred block diagram</li>
+    </ul>
+  </div>
+  <div class="explain">One thread through all three parts: name the model's job and the level of the evidence before you compare systems.</div>
+</div>
+</details>
+
+<div class="dots">
+  <b class="hd">Connect the dots</b>
+  <ul>
+    <li><strong>Occupancy was the first "world model".</strong> In <a href="../m5/5-occupancy-basics.html">Module 5</a> the phrase means a 3D scene state. Here it means a model that rolls the scene forward under an action.</li>
+    <li><strong>Diffusion a third time.</strong> A <a href="2-planning-after-uniad.html">planner</a> that samples trajectories, the <a href="3-vla-driving.html">action expert</a> of a VLA, and here X-Mind's "recurrent block diffusion" over a compact sketch.</li>
+    <li><strong>Simulation as a teacher.</strong> Hydra-MDP's rule-based teachers score candidates in simulation; "action-dependent simulation feedback" post-trains a VLA.</li>
+    <li><strong>Sensor interface.</strong> The Waymo World Model outputs camera and lidar because a simulator must feed the policy the <a href="../m2/3-representations.html">sensor data</a> it was built for.</li>
+    <li><strong>Interfaces again.</strong> "No information lost at hand-designed interfaces" is <a href="1-uniad.html">UniAD's</a> argument, restated as the reason driving went end-to-end.</li>
+  </ul>
+</div>
+
+<p class="score"></p>
+<nav class="lessons"><a href="3-vla-driving.html">← VLA driving models</a><a href="quiz.html">Module 6 quiz →</a></nav>
+
+</main>
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  // ---- open-loop vs closed-loop: the same per-step error ----
+  var cv = document.getElementById("lp"), bs = document.getElementById("lp-b"), read = document.getElementById("lp-read"), mode = "open";
+  var N = 20, STEP = 2, HALF_LANE = 1.75, HALF_CAR = 0.95, MARGIN = HALF_LANE - HALF_CAR;
+  var redraw = FG.canvas(cv, function (ctx, w, h) {
+    var fg = FG.css("--fg"), mu = FG.css("--muted"), ac = FG.css("--accent"), bg = FG.css("--bg"), ok = FG.css("--ok"), bad = FG.css("--bad");
+    var b = +bs.value / 100, X0 = -4, X1 = 46, Y0 = -2.6, Y1 = 3.4;
+    var X = function (x) { return (x - X0) / (X1 - X0) * w; }, Y = function (y) { return (Y1 - y) / (Y1 - Y0) * h; };
+    ctx.font = "11px sans-serif"; ctx.textBaseline = "alphabetic";
+    // lane
+    ctx.fillStyle = FG.mix(bg, mu, 0.14); ctx.fillRect(0, Y(HALF_LANE), w, Y(-HALF_LANE) - Y(HALF_LANE));
+    ctx.strokeStyle = mu; ctx.lineWidth = 1.5;
+    [HALF_LANE, -HALF_LANE].forEach(function (y) { ctx.beginPath(); ctx.moveTo(0, Y(y)); ctx.lineTo(w, Y(y)); ctx.stroke(); });
+    ctx.fillStyle = mu; ctx.textAlign = "left"; ctx.fillText("lane line", 4, Y(HALF_LANE) - 4);
+    // recorded drive
+    ctx.setLineDash([4, 4]); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(X(0), Y(0)); ctx.lineTo(X(N * STEP), Y(0)); ctx.stroke(); ctx.setLineDash([]);
+    for (var i = 0; i <= N; i++) { ctx.beginPath(); ctx.arc(X(i * STEP), Y(0), 2, 0, 6.3); ctx.fill(); }
+    ctx.fillText("recorded drive", X(0), Y(0) + 14);
+    function car(x, y, col, label) {
+      var cw = X(4.4) - X(0), ch = Y(0) - Y(2 * HALF_CAR);
+      ctx.fillStyle = col; ctx.fillRect(X(x) - cw / 2, Y(y) - ch / 2, cw, ch);
+      ctx.textAlign = "center"; ctx.fillText(label, X(x), Y(y) - ch / 2 - 5);
+    }
+    var out = -1, end = b * N;
+    if (mode === "open") {
+      ctx.strokeStyle = ac; ctx.fillStyle = ac; ctx.lineWidth = 2;
+      for (i = 0; i < N; i++) { ctx.beginPath(); ctx.moveTo(X(i * STEP), Y(0)); ctx.lineTo(X((i + 1) * STEP), Y(b)); ctx.stroke(); }
+      car(N * STEP, 0, fg, "car stays on the recording");
+      read.textContent = "Open-loop: each of the 20 predictions starts from the recorded position, so each is only " + (b * 100).toFixed(0) +
+        " cm off. Average error " + (b * 100).toFixed(0) + " cm. The test never shows where the policy would end up.";
+    } else {
+      for (i = 1; i <= N; i++) { if (b * i > MARGIN + 1e-9) { out = i; break; } }
+      ctx.strokeStyle = ac; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(X(0), Y(0)); ctx.lineTo(X(N * STEP), Y(end)); ctx.stroke();
+      ctx.fillStyle = ac; for (i = 0; i <= N; i++) { ctx.beginPath(); ctx.arc(X(i * STEP), Y(b * i), 2.5, 0, 6.3); ctx.fill(); }
+      car(N * STEP, end, out > 0 ? bad : ok, out > 0 ? "over the lane line" : "still in lane");
+      read.textContent = "Closed-loop: each step starts where the last one ended, so the same " + (b * 100).toFixed(0) + " cm adds up to " +
+        end.toFixed(2) + " m after 20 steps. " + (out > 0 ? "The car's side crosses the lane line at step " + out + "." : "The car stays inside the lane (it has " + MARGIN.toFixed(2) + " m of room each side).");
+    }
+  }, function (w) { return w < 460 ? 0.62 : 0.36; });
+  bs.addEventListener("input", redraw);
+  FG.seg(document.getElementById("lp-mode"), function (v) { mode = v; redraw(); });
+});
+</script>
+</body>
+</html>

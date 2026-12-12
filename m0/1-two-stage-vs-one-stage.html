@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>0.1 Two-stage vs one-stage detectors</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/guide.js" defer></script>
+</head>
+<body data-page="m0-1" data-path="m0/1-two-stage-vs-one-stage.html" data-root="../">
+<main>
+
+<p class="crumbs"><a href="../index.html">Guide</a> › <a href="index.html">Module 0</a> › Topic 1 of 3</p>
+<p class="kicker">Module 0 · Pre-midterm detector foundations · slides L7 p14–17 · L8 p7–19 <span class="tag add">added in this fork</span></p>
+<h1>Two-stage vs one-stage detectors</h1>
+<p class="subtitle">Faster R-CNN proposes regions first and then classifies them. YOLO, SSD and RetinaNet predict boxes everywhere in one pass.</p>
+
+<div class="fit">
+  <b class="hd">Where this fits</b>
+  <div class="flow"><span>Image</span><i>→</i><span>Backbone</span><i>→</i><span>Neck</span><i>→</i><span class="here">Head</span><i>→</i><span>Assignment</span><i>→</i><span>Loss</span><i>→</i><span>NMS</span></div>
+  <dl>
+    <dt>Builds on</dt><dd>A CNN that turns an image into a feature map: a smaller grid where each cell holds numbers describing that part of the image.</dd>
+    <dt>Feeds</dt><dd><a href="2-yolo-head-decoding.html">0.2</a> opens up the one-stage head. The words anchor, objectness and NMS from this page are used in every later detector, including the <a href="../m3/2-pointpillars.html">3D ones</a>.</dd>
+    <dt>Why driving needs it</dt><dd>A car needs boxes around pedestrians and vehicles many times per second, so the speed-versus-accuracy choice made here matters.</dd>
+  </dl>
+</div>
+
+<details class="layer" open>
+<summary><span class="ln">1</span>Big picture</summary>
+
+<p><strong>The problem.</strong> A classifier answers "what is in the image?" with one label. A detector must answer "what is where, at which scale?" and output "many boxes per image". <span class="tag">L7 p14</span></p>
+<p><strong>The first idea was too slow.</strong> Cut the image into crops at every position, size and shape, and classify each crop. That is "millions of windows → high latency". <span class="tag">L7 p16</span></p>
+<p><strong>Region proposals.</strong> A <em>proposal</em> is a candidate box that might contain an object, of any class. Older methods got "hundreds of proposals instead of exhaustive sliding windows" from a hand-written algorithm. That worked, but it "separated proposal generation from feature learning". <span class="tag">L7 p17</span></p>
+<p><strong>Faster R-CNN</strong> fixes that: "Make CNN do proposals!" A small network called the <strong>Region Proposal Network (RPN)</strong> reads the same feature map as the detector and outputs the proposals. <span class="tag">L8 p8–9</span></p>
+
+<p>That gives the two families the slides compare. <span class="tag">L8 p15–18</span></p>
+<ul>
+  <li><strong>Two-stage:</strong> "First propose regions, then classify and refine them."</li>
+  <li><strong>One-stage:</strong> "Predict boxes and classes directly over dense locations." <em>Dense</em> means every cell of the feature map makes predictions, whether or not an object is there.</li>
+</ul>
+
+<svg class="diagram" viewBox="0 0 680 150" role="img" aria-label="Two-stage pipeline with a proposal step compared with a one-stage pipeline without one">
+  <text class="d-small" x="4" y="14">Two-stage (Faster R-CNN)</text>
+  <rect class="d-box" x="4" y="22" width="84" height="36" rx="4"/><text class="d-text" x="46" y="45" text-anchor="middle">Image</text>
+  <rect class="d-box" x="106" y="22" width="92" height="36" rx="4"/><text class="d-text" x="152" y="45" text-anchor="middle">Backbone</text>
+  <rect class="d-accent" x="216" y="22" width="92" height="36" rx="4"/><text class="d-acc-text" x="262" y="45" text-anchor="middle">RPN</text>
+  <rect class="d-accent" x="326" y="22" width="92" height="36" rx="4"/><text class="d-acc-text" x="372" y="45" text-anchor="middle">RoI pool</text>
+  <rect class="d-box" x="436" y="22" width="110" height="36" rx="4"/><text class="d-text" x="491" y="45" text-anchor="middle">Detection head</text>
+  <rect class="d-box" x="564" y="22" width="112" height="36" rx="4"/><text class="d-text" x="620" y="45" text-anchor="middle">NMS → boxes</text>
+  <path class="d-line" d="M88 40h18M198 40h18M308 40h18M418 40h18M546 40h18"/>
+  <text class="d-small" x="4" y="92">One-stage (YOLO, SSD, RetinaNet)</text>
+  <rect class="d-box" x="4" y="100" width="84" height="36" rx="4"/><text class="d-text" x="46" y="123" text-anchor="middle">Image</text>
+  <rect class="d-box" x="106" y="100" width="202" height="36" rx="4"/><text class="d-text" x="207" y="123" text-anchor="middle">Backbone + neck</text>
+  <rect class="d-box" x="326" y="100" width="220" height="36" rx="4"/><text class="d-text" x="436" y="123" text-anchor="middle">Dense head, per cell</text>
+  <rect class="d-box" x="564" y="100" width="112" height="36" rx="4"/><text class="d-text" x="620" y="123" text-anchor="middle">NMS → boxes</text>
+  <path class="d-line" d="M88 118h18M308 118h18M546 118h18"/>
+</svg>
+<p class="caption">The two highlighted boxes are the extra stage. The one-stage row has no proposal step. Redrawn from <span class="tag">L8 p16–17</span>.</p>
+
+<div class="drill sort" data-bins="Two-stage|One-stage">
+  <p class="prompt"><strong>Sort them.</strong> The slides' own examples.</p>
+  <span data-bin="Two-stage" data-why="RPN proposals, then RoI features, then classifier and regressor.">Faster R-CNN</span>
+  <span data-bin="One-stage" data-why="Listed with SSD and RetinaNet as dense one-stage detectors.">YOLO family</span>
+  <span data-bin="Two-stage" data-why="Listed next to Faster R-CNN as a two-stage example.">Mask R-CNN</span>
+  <span data-bin="One-stage" data-why="Predicts directly on dense grids and anchors.">SSD</span>
+  <span data-bin="One-stage" data-why="One-stage; listed with YOLO and SSD.">RetinaNet</span>
+</div>
+
+<div class="q" data-correct="f" data-id="aacdafe">
+  <p class="prompt">Faster R-CNN gets its region proposals from an external, hand-written algorithm that runs before the network.</p>
+  <div class="opts tf"><button data-opt="t">True</button><button data-opt="f">False</button></div>
+  <div class="explain">False. That describes the earlier Fast R-CNN. "Instead of external region proposals in Fast R-CNN, Faster R-CNN generates proposals re-using the same initial convolutional feature map."</div>
+</div>
+
+<div class="q" data-correct="t" data-id="8197e49">
+  <p class="prompt">A one-stage detector predicts class probabilities and box offsets directly on dense grids or anchors, with no separate proposal stage.</p>
+  <div class="opts tf"><button data-opt="t">True</button><button data-opt="f">False</button></div>
+  <div class="explain">True. That is the slide's definition. The two-stage path is "region proposal network → RoI feature extraction → classifier + regressor".</div>
+</div>
+</details>
+
+<details class="layer">
+<summary><span class="ln">2</span>How it works</summary>
+
+<h3>Faster R-CNN, step by step</h3>
+<div class="stepper">
+  <svg class="diagram" viewBox="0 0 680 64" role="img" aria-label="Faster R-CNN pipeline: backbone, RPN, RoI pooling, detection head, NMS">
+    <g data-s="1"><rect class="d-box" x="2" y="14" width="118" height="36" rx="4"/><text class="d-text" x="61" y="37" text-anchor="middle">Backbone</text></g>
+    <g data-s="2"><rect class="d-box" x="142" y="14" width="118" height="36" rx="4"/><text class="d-text" x="201" y="37" text-anchor="middle">RPN</text></g>
+    <g data-s="3"><rect class="d-box" x="282" y="14" width="118" height="36" rx="4"/><text class="d-text" x="341" y="37" text-anchor="middle">RoI pool / align</text></g>
+    <g data-s="4"><rect class="d-box" x="422" y="14" width="118" height="36" rx="4"/><text class="d-text" x="481" y="37" text-anchor="middle">Detection head</text></g>
+    <g data-s="5"><rect class="d-box" x="562" y="14" width="114" height="36" rx="4"/><text class="d-text" x="619" y="37" text-anchor="middle">NMS</text></g>
+    <path class="d-line" d="M120 32h22M260 32h22M400 32h22M540 32h22"/>
+  </svg>
+  <div class="step" data-label="Backbone"><h4>One shared feature map</h4><p>A CNN runs once over the whole image. A w × h image becomes a w/r × h/r feature map, where "r is subsampling ratio" (VGG16: r = 16). Both later stages read this one map. <span class="tag">L8 p7, p12</span></p></div>
+  <div class="step" data-label="RPN"><h4>Propose: object or not, plus a rough box</h4><p>The RPN outputs "objectness + anchor offsets". <em>Objectness</em> is a score for "is there any object here?", with no class yet. It "takes all the anchors" and "outputs a set of good proposals for objects". <span class="tag">L8 p7, p12</span></p></div>
+  <div class="step" data-label="RoI pool"><h4>Cut out a fixed-size feature patch per proposal</h4><p>Proposals have different sizes. Region-of-Interest (RoI) pooling turns each one into "fixed-size region features" (the slide's figure shows 7×7×512) so the same layers can process all of them. <span class="tag">L8 p7, p14</span></p></div>
+  <div class="step" data-label="Head"><h4>Classify and refine each proposal</h4><p>Two fully-connected output layers: one names the class, one corrects the box. "class + bbox". <span class="tag">L8 p7, p14</span></p></div>
+  <div class="step" data-label="NMS"><h4>Remove duplicates</h4><p>Non-maximum suppression (NMS) filters overlapping boxes for the same object. Details in <a href="2-yolo-head-decoding.html">0.2</a>. <span class="tag">L8 p16</span></p></div>
+</div>
+<p>"Key improvement: proposals become trainable and share features, reducing latency and improving end-to-end optimization." <span class="tag">L8 p7</span></p>
+
+<h3>Anchors: the RPN's starting boxes</h3>
+<p>The RPN slides "a small window over the conv layer". At each position it must "predict object/no object" and "regress bounding box coordinates". It does not predict a box from nothing. It starts from <strong>anchors</strong>: k pre-set boxes of fixed sizes and shapes, centred on that position. <span class="tag">L8 p11</span></p>
+<ul>
+  <li>The window position "decides the location of the region proposal". The anchor "decides the shape/size". <span class="tag">L8 p10</span></li>
+  <li>Per position: a <em>cls</em> layer gives <strong>2k scores</strong> ("foreground vs. background probabilities") and a <em>reg</em> layer gives <strong>4k coordinates</strong> ("x, y, width, height"). <span class="tag">L8 p10</span></li>
+  <li>The 4 numbers are corrections to the anchor, not absolute values: Δx<sub>center</sub>, Δy<sub>center</sub>, Δwidth, Δheight. <span class="tag">L8 p11</span></li>
+  <li>The slide's set: "3 scales x 3 aspect ratios". Sizes "e.g. 64px, 128px, 256px", width-to-height ratios "e.g. 0.5, 1, 1.5", and "all the possible combinations". <span class="tag">L8 p11</span></li>
+</ul>
+
+<div class="demo">
+  <b class="hd">Demo: nine anchors and one ground-truth box</b>
+  <div class="ctl"><span class="seg" id="an-shape"><button data-v="ped" class="on">Pedestrian (narrow-tall)</button><button data-v="sq">Square</button><button data-v="car">Car (wide-short)</button></span></div>
+  <canvas id="an"></canvas>
+  <div class="legend"><span>Filled box: ground truth</span><span>Thick outline: foreground anchor (IoU &gt; 0.5)</span><span>Dashed: in between</span><span>Dotted: background (IoU &lt; 0.1)</span></div>
+  <div class="ctl"><label>Object size <input type="range" id="an-s" min="20" max="240" value="120" step="4"></label></div>
+  <p class="read" id="an-read"></p>
+  <p class="note">Shrink the object. Below a certain size no anchor passes 0.5, so nothing is labelled foreground for it: "wrong anchors under-cover small pedestrians or far vehicles". <span class="tag">L8 p16</span> <span class="tag add">toy simplifications</span> All boxes share one centre, and an anchor of size s and ratio r is drawn as s·√r wide and s/√r tall. Real anchors sit at every feature-map position.</p>
+</div>
+
+<h3>How the RPN is trained</h3>
+<div class="scroll"><table>
+  <tr><th>Step</th><th>Rule on the slide <span class="tag">L8 p13</span></th></tr>
+  <tr><td>Label the anchors</td><td>IoU with a ground-truth object "bigger than 0.5" → foreground. No overlap, or "less than 0.1 IoU" → background.</td></tr>
+  <tr><td>Sample</td><td>Randomly pick "a mini batch of size 256", "trying to maintain a balanced ratio between foreground and background".</td></tr>
+  <tr><td>Classification loss</td><td>Binary cross entropy on all anchors in the mini batch.</td></tr>
+  <tr><td>Regression loss</td><td>Only the foreground anchors. The target is "the correct Δ needed to transform the anchor into the object" (the closest ground-truth box). Smooth L1 loss.</td></tr>
+</table></div>
+<p class="aside">IoU (intersection over union) is the overlap area of two boxes divided by the area they cover together. 1 means identical, 0 means no overlap. Formula in <a href="2-yolo-head-decoding.html">0.2</a>.</p>
+
+<div class="q" data-correct="b" data-id="85ba450">
+  <p class="prompt">The RPN uses k anchors per position. What do its two output layers produce at each position?</p>
+  <div class="opts">
+    <button data-opt="a">k scores and k coordinates</button><button data-opt="b">2k scores and 4k coordinates</button>
+    <button data-opt="c">N+1 class scores and 4N coordinates</button><button data-opt="d">One score and one box, shared by all anchors</button>
+  </div>
+  <div class="explain">Each anchor gets 2 scores (foreground, background) and 4 box corrections. N+1 and 4N are the sizes of the second-stage detection head, which knows the N classes; the RPN does not.</div>
+</div>
+
+<div class="q" data-correct="c" data-id="ba1c32f">
+  <p class="prompt">Which anchors contribute to the RPN's box-regression loss?</p>
+  <div class="opts">
+    <button data-opt="a">Every anchor in the image</button><button data-opt="b">All 256 anchors in the mini batch</button>
+    <button data-opt="c">Only the mini-batch anchors marked foreground</button><button data-opt="d">Only the background anchors</button>
+  </div>
+  <div class="explain">A background anchor has no object to move towards, so there is no box target for it. All 256 sampled anchors are used for the classification loss only.</div>
+</div>
+
+<div class="q" data-correct="a" data-id="6c5c083">
+  <p class="prompt">In the RPN, what decides the shape and size of a region proposal before any correction is applied?</p>
+  <div class="opts">
+    <button data-opt="a">The anchor box</button><button data-opt="b">The position of the sliding window</button>
+    <button data-opt="c">The RoI pooling layer</button><button data-opt="d">The object's class</button>
+  </div>
+  <div class="explain">The anchor gives shape and size; the window position gives location. RoI pooling comes after proposals exist, and the RPN is class-agnostic.</div>
+</div>
+</details>
+
+<details class="layer">
+<summary><span class="ln">3</span>Exam detail</summary>
+
+<h3>The second stage and the four losses</h3>
+<p>After RoI pooling, the head "uses two different fully-connected layers". <span class="tag">L8 p14</span></p>
+<ul>
+  <li>One with <strong>N+1 units</strong>: "N is the total number of classes and that extra one is for the background class".</li>
+  <li>One with <strong>4N units</strong>: Δcenter<sub>x</sub>, Δcenter<sub>y</sub>, Δwidth, Δheight "for each of the N possible classes".</li>
+</ul>
+<p>Faster R-CNN is trained jointly "with 4 losses": RPN object / not object, RPN box coordinates, final classification score, final box coordinates. <span class="tag">L8 p9</span></p>
+<p class="aside"><span class="tag">adjacent, skim</span> With an FPN there is a pyramid of feature maps instead of one. The RPN still generates the RoIs, and "based on the size of the ROI, we select the feature map layer in the most proper scale". <span class="tag">L8 p15</span></p>
+
+<h3>The comparison the slides make</h3>
+<div class="compare" data-title="Pick two" data-a="Two-stage" data-b="One-stage">
+<script type="application/json">
+{"axes":["Pipeline","Examples","Strength","Weakness","Driving use / evolution"],
+ "items":{
+  "Two-stage":["Region proposal network → RoI feature extraction → classifier + regressor","Faster R-CNN, Mask R-CNN","Accuracy and explicit localization refinement; the proposal stage reduces class imbalance by focusing on likely objects","Latency and pipeline complexity; harder to optimize, often slower for real-time embedded deployment","High-quality offline labeling and teacher models; less common for low-latency production heads"],
+  "One-stage":["Predict class probabilities and box offsets directly on dense grids / anchors","SSD, RetinaNet, YOLO family","Speed and simple deployment; single forward pass; strong for real-time applications","Class imbalance and dense negative anchors; many easy negatives dominate gradients","YOLO family focuses on speed/accuracy engineering; recent YOLOv10 moves toward NMS-free end-to-end detection"]}}
+</script>
+</div>
+<p><span class="tag">L8 p16–18</span> Every cell is slide wording.</p>
+<p><strong>Why the imbalance.</strong> A dense head scores every location, and most locations are background. So there is "extreme foreground/background imbalance; many easy negatives dominate gradients". <span class="tag">L8 p17</span> A two-stage detector filters first: its "explicit proposal stage reduces class imbalance by focusing on likely objects". <span class="tag">L8 p16</span></p>
+<p class="formula">Detection head output per location: ŷ = { p(obj), p(class | obj), Δx, Δy, Δw, Δh } <span class="tag">L8 p18</span></p>
+
+<h3>Anchors have system consequences</h3>
+<ul>
+  <li><strong>Anchor design:</strong> "Choose scales and aspect ratios."</li>
+  <li><strong>Positive/negative assignment:</strong> "Anchors are matched by IoU thresholds. This defines the training distribution."</li>
+  <li><strong>System consequence:</strong> "Anchor priors can become dataset-specific: city, camera FOV, and labeling policy all matter." <span class="tag">L8 p16</span></li>
+</ul>
+
+<h3>One-stage detector grammar</h3>
+<p>"The YOLO family follows a stable grammar: backbone, neck, head, assignment, loss, post-processing." <span class="tag">L8 p19</span></p>
+<div class="scroll"><table>
+  <tr><th>Part</th><th>Job</th><th>Slide's examples</th></tr>
+  <tr><td>Backbone</td><td>"Extract hierarchical features at strides 8, 16, and 32." A stride of 8 means one feature cell per 8 image pixels.</td><td>CSPDarknet, ELAN, C2f</td></tr>
+  <tr><td>Neck</td><td>"Fuse semantics and localization across scales."</td><td>FPN, PAN, BiFPN-like ideas</td></tr>
+  <tr><td>Head</td><td>"Predict class probabilities and box geometry at dense spatial locations."</td><td>ŷ = {class logits, objectness, box parameters}</td></tr>
+</table></div>
+<p>"Older YOLO: anchor-based dense detection with objectness branch. Newer YOLO: decoupled, anchor-free heads with distributional box regression." <span class="tag">L8 p19</span> The newer head is in <a href="3-yolo-recipe-losses.html">0.3</a>.</p>
+
+<div class="drill order" data-answer="Input image|Backbone|Feature pyramid|Dense head|Assignment|Loss|NMS"><p class="prompt"><strong>Rebuild the grammar.</strong> Tap the stages in the slide's order.</p></div>
+
+<p class="aside"><span class="tag">adjacent, skim</span> The slides list four head designs in all: two-stage ("high accuracy, proposal-based"), one-stage ("dense prediction, fast"), anchor-free ("points/centers instead of predefined anchors") and query-based ("set prediction with matching"). <span class="tag">L7 p15</span> The last two are in <a href="../m1/3-label-assignment.html">1.3</a> and <a href="../m1/4-detr-hungarian.html">1.4</a>.</p>
+
+<div class="q written" data-id="017a2a8">
+  <p class="prompt">A team must pick a camera detector for a car's real-time perception stack, and a second one for labelling recorded drives offline.</p>
+  <div class="part">
+    <p class="pp">(a) Compare two-stage and one-stage detectors: the pipeline of each, one strength and one weakness of each.</p>
+    <textarea></textarea>
+    <ul class="rubric">
+      <li>Two-stage: region proposal network → RoI feature extraction → classifier + regressor (example: Faster R-CNN)</li>
+      <li>One-stage: predicts classes and box offsets directly on dense grids / anchors (examples: YOLO, SSD, RetinaNet)</li>
+      <li>Two-stage: strength accuracy and explicit localization refinement; weakness latency and pipeline complexity</li>
+      <li>One-stage: strength speed and simple deployment; weakness class imbalance and dense negative anchors</li>
+    </ul>
+  </div>
+  <div class="part">
+    <p class="pp">(b) Explain why class imbalance is a training challenge for one-stage detectors and why the proposal stage reduces it.</p>
+    <textarea></textarea>
+    <ul class="rubric">
+      <li>A dense head predicts at every location / anchor, and most are background</li>
+      <li>"Many easy negatives dominate gradients"</li>
+      <li>The proposal stage keeps only likely objects, so the second stage sees a more balanced set</li>
+    </ul>
+  </div>
+  <div class="part">
+    <p class="pp">(c) Explain what an anchor is and how the RPN uses anchors during training.</p>
+    <textarea></textarea>
+    <ul class="rubric">
+      <li>A pre-set reference box at each feature-map position; several scales × aspect ratios (3 × 3 on the slide)</li>
+      <li>The RPN predicts object / not object and 4 offsets relative to each anchor</li>
+      <li>Anchors with IoU above 0.5 with a ground-truth box are foreground; no overlap or below 0.1 is background</li>
+      <li>Classification loss on the sampled mini batch (256); box loss (Smooth L1) on foreground anchors only</li>
+    </ul>
+  </div>
+  <div class="explain">Matching the scenario: the slides give two-stage detectors to "high-quality offline labeling and teacher models" and one-stage detectors to real-time applications.</div>
+</div>
+</details>
+
+<div class="dots">
+  <b class="hd">Connect the dots</b>
+  <ul>
+    <li><strong>Anchors and IoU thresholds are a label-assignment rule.</strong> YOLO keeps anchors but changes the matching rule (<a href="2-yolo-head-decoding.html">0.2</a>); YOLOv8 drops them and lets predictions decide (<a href="../m1/3-label-assignment.html">1.3</a>).</li>
+    <li><strong>Anchors return in 3D.</strong> PointPillars places anchor boxes on a bird's-eye-view grid; CenterPoint removes them. See <a href="../m3/2-pointpillars.html">3.2</a> and <a href="../m3/3-centerpoint.html">3.3</a>.</li>
+    <li><strong>Class imbalance returns.</strong> The same "easy negatives dominate" problem drives focal loss in <a href="../m2/4-segmentation-metrics-losses.html">2.4</a>.</li>
+    <li><strong>NMS is the last hand-written step.</strong> DETR removes it with set prediction: <a href="../m1/4-detr-hungarian.html">1.4</a>, and RT-DETR makes that real-time: <a href="../m1/6-rt-detr.html">1.6</a>.</li>
+    <li><strong>The backbone</strong> part of the grammar is opened up in <a href="../m1/1-backbone-blocks.html">1.1</a>.</li>
+  </ul>
+</div>
+
+<p class="score"></p>
+<nav class="lessons"><a href="index.html">← Module 0</a><a href="2-yolo-head-decoding.html">Next: YOLO head and decoding →</a></nav>
+
+</main>
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  var cv = document.getElementById("an"), sl = document.getElementById("an-s"), read = document.getElementById("an-read");
+  var shape = "ped", RATIO = { ped: 0.4, sq: 1, car: 2 };
+  var SIZES = [64, 128, 256], RATIOS = [0.5, 1, 1.5];
+  function wh(s, r) { return [s * Math.sqrt(r), s / Math.sqrt(r)]; }
+  var redraw = FG.canvas(cv, function (ctx, w, h) {
+    var fg = FG.css("--fg"), mu = FG.css("--muted"), ac = FG.css("--accent"), ok = FG.css("--ok");
+    var k = Math.min(w / 340, h / 390), cx = w / 2, cy = h / 2;
+    var g = wh(+sl.value, RATIO[shape]), fgList = [], nb = 0, best = 0, bestName = "";
+    var rows = [];
+    SIZES.forEach(function (s) { RATIOS.forEach(function (r) {
+      var a = wh(s, r), inter = Math.min(a[0], g[0]) * Math.min(a[1], g[1]);
+      var iou = inter / (a[0] * a[1] + g[0] * g[1] - inter);
+      rows.push({ a: a, iou: iou, name: s + " px, ratio " + r });
+    }); });
+    rows.forEach(function (o) {
+      if (o.iou > best) { best = o.iou; bestName = o.name; }
+      if (o.iou > 0.5) fgList.push(o.name + " (IoU " + o.iou.toFixed(2) + ")"); else if (o.iou < 0.1) nb++;
+    });
+    rows.forEach(function (o) {
+      if (o.iou > 0.5) return;
+      ctx.strokeStyle = mu; ctx.lineWidth = 1; ctx.setLineDash(o.iou < 0.1 ? [2, 5] : [6, 4]);
+      ctx.strokeRect(cx - o.a[0] * k / 2, cy - o.a[1] * k / 2, o.a[0] * k, o.a[1] * k);
+    });
+    ctx.setLineDash([]);
+    ctx.fillStyle = ok; ctx.globalAlpha = 0.25; ctx.fillRect(cx - g[0] * k / 2, cy - g[1] * k / 2, g[0] * k, g[1] * k); ctx.globalAlpha = 1;
+    ctx.strokeStyle = ok; ctx.lineWidth = 2; ctx.strokeRect(cx - g[0] * k / 2, cy - g[1] * k / 2, g[0] * k, g[1] * k);
+    rows.forEach(function (o) {
+      if (o.iou <= 0.5) return;
+      ctx.strokeStyle = ac; ctx.lineWidth = 3;
+      ctx.strokeRect(cx - o.a[0] * k / 2, cy - o.a[1] * k / 2, o.a[0] * k, o.a[1] * k);
+    });
+    read.textContent = "Ground truth " + Math.round(g[0]) + " × " + Math.round(g[1]) + " px. " +
+      (fgList.length ? "Foreground: " + fgList.join("; ") + ". " : "No anchor passes 0.5 (best: " + bestName + ", IoU " + best.toFixed(2) + "), so this object gets no foreground anchor. ") +
+      nb + " of 9 anchors are background (IoU < 0.1); " + (9 - nb - fgList.length) + " fall in between and get neither label on the slide.";
+  }, function (w) { return w < 460 ? 1.0 : 0.6; });
+  sl.addEventListener("input", redraw);
+  FG.seg(document.getElementById("an-shape"), function (v) { shape = v; redraw(); });
+});
+</script>
+</body>
+</html>

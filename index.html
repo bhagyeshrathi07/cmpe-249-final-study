@@ -19,6 +19,8 @@
 <strong>The exam:</strong> closed book, 2 hours. 12 true/false, 12 multiple choice, 10 short answers with sub-parts. Short answers are compare-and-contrast and explain-why, not calculations. About 25% is pre-midterm material and 75% post-midterm.
 </div>
 
+<p class="aside"><strong>About this version.</strong> This is a fork of the <a href="https://github.com/Ron5474/cmpe-249-final-study">original guide by Ron5474</a>, with everything from the original kept. It adds the lecture material the original left out: a pre-midterm <a href="m0/index.html">Module 0</a> on detector foundations, and four extra topic pages (<a href="m4/5-more-depth-models.html">4.5</a>, <a href="m5/8-petrv2-bevfusion.html">5.8</a>, <a href="m5/9-tesla-occupancy-industry.html">5.9</a>, <a href="m6/4-world-models-industry.html">6.4</a>). New pages are tagged <span class="tag add">added in this fork</span>. The exam format above comes from the original guide; confirm it against the official announcement.</p>
+
 <h2>The course on one page</h2>
 <p>Every topic in the course sits somewhere on this path from sensor to driving decision. Each page in the guide shows you where it is on the path, what it builds on and what it feeds.</p>
 
@@ -51,6 +53,8 @@
 
 <h2>Modules</h2>
 <ul class="cards">
+  <li><a href="m0/index.html"><strong>Module 0</strong>: Pre-midterm detector foundations</a><span class="prog" data-prog-all="m0-"></span>
+      <span class="meta"><span class="tag add">added in this fork</span> Not an outline bullet, but in lectures 8–13 · Faster R-CNN and RPN, YOLOv3 head and decoding, YOLOv4/v5 recipe, box losses, mAP, DFL · 3 topics, 1 quiz</span></li>
   <li><a href="m1/index.html"><strong>Module 1</strong>: Modern 2D detection and transformer detectors</a><span class="prog" data-prog-all="m1-"></span>
       <span class="meta">About 20% of the exam · backbone blocks, label assignment, DETR, DN-DETR, DINO, RT-DETR · 6 topics, 2 quizzes</span></li>
   <li><a href="m2/index.html"><strong>Module 2</strong>: LiDAR sensing, 3D segmentation, panoptic perception</a><span class="prog" data-prog-all="m2-"></span>
@@ -58,11 +62,11 @@
   <li><a href="m3/index.html"><strong>Module 3</strong>: 3D LiDAR object detection and benchmarks</a><span class="prog" data-prog-all="m3-"></span>
       <span class="meta">About 15% · KITTI, Waymo, nuScenes metrics; PointPillars, CenterPoint; sparse detectors · 4 topics, 1 quiz</span></li>
   <li><a href="m4/index.html"><strong>Module 4</strong>: Monocular, self-supervised and foundation depth</a><span class="prog" data-prog-all="m4-"></span>
-      <span class="meta">About 15% · projection, depth metrics, Monodepth2, DINOv2, Depth Anything V2 · 4 topics, 1 quiz</span></li>
+      <span class="meta">About 15% · projection, depth metrics, Monodepth2, DINOv2, Depth Anything V2, the model ladder · 5 topics, 1 quiz</span></li>
   <li><a href="m5/index.html"><strong>Module 5</strong>: Multi-camera 3D perception and occupancy</a><span class="prog" data-prog-all="m5-"></span>
-      <span class="meta">About 15% · LSS, BEVDet, BEVDepth, DETR3D, PETR, BEVFormer; TPVFormer, FlashOcc, PanoOcc · 7 topics, 2 quizzes</span></li>
+      <span class="meta">About 15% · LSS, BEVDet, BEVDepth, DETR3D, PETR, BEVFormer; TPVFormer, FlashOcc, PanoOcc; PETRv2, BEVFusion, Tesla occupancy · 9 topics, 2 quizzes</span></li>
   <li><a href="m6/index.html"><strong>Module 6</strong>: End-to-end driving and VLA models</a><span class="prog" data-prog-all="m6-"></span>
-      <span class="meta">About 20% · UniAD, PARA-Drive, VADv2, Hydra-MDP, DiffusionDrive, EMMA, OmniDrive, MindVLA · 3 topics, 1 quiz</span></li>
+      <span class="meta">About 20% · UniAD, PARA-Drive, VADv2, Hydra-MDP, DiffusionDrive, EMMA, OmniDrive, MindVLA, world models · 4 topics, 1 quiz</span></li>
 </ul>
 
 <h2>A three-day route</h2>
@@ -77,6 +81,7 @@
   <li><strong>Day 3: the rest, then rehearse.</strong>
     <a href="m1/index.html">Module 1</a> and <a href="m2/index.html">Module 2</a>, then the <a href="compare.html">compare page</a> in recall mode for whatever mock A exposed.
     Finish with <a href="mock-b.html">mock exam B</a> and the review page.</li>
+  <li><strong>If time is left:</strong> <a href="m0/index.html">Module 0</a>, the older pre-midterm detector material that Module 1 builds on.</li>
 </ol>
 <p><strong>Short on time?</strong> On each page read layers 1 and 2 and answer their checks. Layer 3 holds the numbers and wording for short answers: skim it, and do its written question. Anything folded under "Optional" can be skipped. A page's "Where this fits" strip names what it builds on, if a term is new.</p>
 

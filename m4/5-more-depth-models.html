@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>4.5 The depth model ladder: MiDaS, DPT, ZoeDepth, Metric3D, UniDepth, Depth Pro</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/guide.js" defer></script>
+</head>
+<body data-page="m4-5" data-path="m4/5-more-depth-models.html" data-root="../">
+<main>
+
+<p class="crumbs"><a href="../index.html">Guide</a> › <a href="index.html">Module 4</a> › Topic 5 of 5</p>
+<p class="kicker">Module 4 · Depth model ladder · slides L20 p27–29 · L21 p6–7, p12–13, p15–20, p25 <span class="tag add">added in this fork</span></p>
+<h1>The depth model ladder: MiDaS, DPT, ZoeDepth, Metric3D, UniDepth, Depth Pro</h1>
+<p class="subtitle">Each model on the slides answers one question the model before it could not: is the order right, is it in metres, do the metres survive a new camera?</p>
+
+<div class="fit">
+  <b class="hd">Where this fits</b>
+  <div class="flow"><span>Image</span><i>→</i><span>Relative depth</span><i>→</i><span class="here">Which model, which kind of depth</span><i>→</i><span>Metric depth</span><i>→</i><span>Lift to 3D / BEV</span></div>
+  <dl>
+    <dt>Builds on</dt><dd><a href="2-depth-types-gt-metrics.html">4.2</a>: relative vs metric depth, the scale-and-shift-invariant loss, AbsRel and δ1. <a href="4-foundation-depth.html">4.4</a>: DINOv2, the DPT decoder, the Depth Anything V2 recipe.</dd>
+    <dt>Feeds</dt><dd>Metric depth and depth bins are what <a href="../m5/1-lss.html">LSS</a> and <a href="../m5/2-bevdet-bevdepth.html">BEVDepth</a> use to lift image features into BEV.</dd>
+    <dt>Why driving needs it</dt><dd>A planner needs metres, on the car's own camera. Most depth models give less than that.</dd>
+  </dl>
+</div>
+
+<details class="layer" open>
+<summary><span class="ln">1</span>Big picture</summary>
+
+<p>The slides name about ten single-image depth models. They are easier to remember as answers to four questions, each harder than the last. <span class="tag add">my organisation</span> The slides call the first part of this a "model ladder". <span class="tag">L20 p29</span></p>
+
+<div class="stepper">
+  <svg class="diagram" viewBox="0 0 680 150" role="img" aria-label="Four rungs: relative depth, metric depth in one domain, metric depth on any camera, and several fronts">
+    <g data-s="1"><rect class="d-box" x="2" y="100" width="164" height="44" rx="4"/><text class="d-text" x="84" y="119" text-anchor="middle">1 Relative</text><text class="d-small" x="84" y="135" text-anchor="middle">order and shape only</text></g>
+    <path class="d-line" d="M84 100V92H172"/>
+    <g data-s="2"><rect class="d-box" x="172" y="70" width="164" height="44" rx="4"/><text class="d-text" x="254" y="89" text-anchor="middle">2 Metric, one domain</text><text class="d-small" x="254" y="105" text-anchor="middle">metres where it was tuned</text></g>
+    <path class="d-line" d="M254 70V62H342"/>
+    <g data-s="3"><rect class="d-box" x="342" y="40" width="164" height="44" rx="4"/><text class="d-text" x="424" y="59" text-anchor="middle">3 Metric, new camera</text><text class="d-small" x="424" y="75" text-anchor="middle">uses the intrinsics</text></g>
+    <path class="d-line" d="M424 40V32H512"/>
+    <g data-s="4"><rect class="d-box" x="512" y="10" width="164" height="44" rx="4"/><text class="d-text" x="594" y="29" text-anchor="middle">4 Fronts</text><text class="d-small" x="594" y="45" text-anchor="middle">no single winner</text></g>
+  </svg>
+  <div class="step" data-label="Relative"><h4>Is the depth order right on any image?</h4><p><strong>MiDaS / DPT</strong> and <strong>Depth-Anything-V2</strong>. They output <em>relative</em> depth: which pixel is nearer, and the scene's shape, with no units. MiDaS gets there by training on "many mixed datasets". <span class="tag">L20 p29</span></p></div>
+  <div class="step" data-label="Metric, one domain"><h4>Can it give metres?</h4><p><strong>ZoeDepth-KITTI</strong> and <strong>DA-V2-Metric-Outdoor</strong>. Both start from a relative model and add a head tuned to output metres for one kind of scene. <span class="tag">L20 p29</span></p></div>
+  <div class="step" data-label="Metric, new camera"><h4>Do the metres survive a change of camera?</h4><p>A model tuned on one camera can be far off on another. The slides' fix is "intrinsics-aware models (DA3-Metric, UniDepth, Metric3D v2)": models that are told, or handle, the focal length. <span class="tag">L21 p20</span></p></div>
+  <div class="step" data-label="Fronts"><h4>Which one is best?</h4><p>None overall. "Current SOTA is a set of fronts, not one winner": relative, metric, open geometry, video, prompted. <span class="tag">L21 p17</span></p></div>
+</div>
+
+<p>The slide's own summary: "This ladder moves from robust ordering to metric outdoor geometry. The stronger foundation encoder matters, but calibration and domain still decide whether it helps driving." <span class="tag">L20 p29</span></p>
+<p>Terms: <strong>zero-shot</strong> means used on new data "without fine-tuning". <span class="tag">L20 p27</span> <strong>Intrinsics</strong> are the camera's own numbers, mainly its focal length in pixels (<a href="1-projective-geometry.html">4.1</a>). <strong>SOTA</strong> is "state of the art". <span class="tag add">added for intuition</span></p>
+
+<div class="q" data-correct="t" data-id="fd43283">
+  <p class="prompt">ZoeDepth starts from a relative-depth backbone and adds a head that outputs metres.</p>
+  <div class="opts tf"><button data-opt="t">True</button><button data-opt="f">False</button></div>
+  <div class="explain">True. The slide title is "ZoeDepth converts a relative prior into metric bins", and the ladder row reads "relative pretraining plus metric bin head and domain-specific metric tuning".</div>
+</div>
+
+<div class="q" data-correct="f" data-id="969ef17">
+  <p class="prompt">According to the slides, a stronger foundation encoder is enough by itself to make a depth model help driving.</p>
+  <div class="opts tf"><button data-opt="t">True</button><button data-opt="f">False</button></div>
+  <div class="explain">False. "The stronger foundation encoder matters, but calibration and domain still decide whether it helps driving."</div>
+</div>
+</details>
+
+<details class="layer">
+<summary><span class="ln">2</span>How it works</summary>
+
+<h3>Rung 1: MiDaS and DPT, relative depth from mixed datasets</h3>
+<p>Slide title: "MiDaS and DPT made cross-dataset relative depth practical". <span class="tag">L21 p6</span> The problem: depth datasets come from different sensors and their numbers do not agree in scale. MiDaS trains on all of them anyway.</p>
+
+<div class="stepper">
+  <svg class="diagram" viewBox="0 0 680 64" role="img" aria-label="MiDaS and DPT: mixed datasets, multi-objective training, ViT or hybrid encoder, DPT decoder">
+    <g data-s="1"><rect class="d-box" x="2" y="10" width="154" height="44" rx="4"/><text class="d-text" x="79" y="29" text-anchor="middle">Mixed datasets</text><text class="d-small" x="79" y="45" text-anchor="middle">different scales, sensors</text></g>
+    <path class="d-line" d="M156 32h20"/>
+    <g data-s="2"><rect class="d-box" x="176" y="10" width="154" height="44" rx="4"/><text class="d-text" x="253" y="29" text-anchor="middle">Multi-objective training</text><text class="d-small" x="253" y="45" text-anchor="middle">ranking + dense losses</text></g>
+    <path class="d-line" d="M330 32h20"/>
+    <g data-s="3"><rect class="d-box" x="350" y="10" width="154" height="44" rx="4"/><text class="d-text" x="427" y="29" text-anchor="middle">ViT / hybrid encoder</text><text class="d-small" x="427" y="45" text-anchor="middle">global context</text></g>
+    <path class="d-line" d="M504 32h20"/>
+    <g data-s="4"><rect class="d-box" x="524" y="10" width="154" height="44" rx="4"/><text class="d-text" x="601" y="29" text-anchor="middle">DPT decoder</text><text class="d-small" x="601" y="45" text-anchor="middle">dense relative map</text></g>
+  </svg>
+  <div class="step" data-label="Mixed datasets"><h4>1. Mix datasets that disagree</h4><p>"The foundation of MiDaS is aggressively combining datasets with entirely different scales and sensors — stereo cameras, LiDAR, structured light sensors, and synthetic data."</p></div>
+  <div class="step" data-label="Training"><h4>2. Losses that ignore the units</h4><p>The training "requires specific loss functions (ranking and dense losses) that focus on structural consistency rather than absolute numbers". The formula is below.</p></div>
+  <div class="step" data-label="Encoder"><h4>3. An encoder that sees the whole image</h4><p>Depth from one image "needs global context". A Vision Transformer (ViT) has it "right from the first layer, unlike traditional CNNs".</p></div>
+  <div class="step" data-label="Decoder"><h4>4. DPT decoder</h4><p>It "takes the global Transformer tokens and reassembles them into a dense, high-resolution relative depth map". Its inner steps (Reassemble, Fusion) are in <a href="4-foundation-depth.html">4.4</a>.</p></div>
+</div>
+
+<div class="formula">L = Σₖ λₖ · Lₖ(D̂, Dₖ)</div>
+<p>k is the dataset "being trained on in that batch", λₖ its weight, D̂ the prediction, Dₖ that dataset's ground truth. For MiDaS, Lₖ is the scale-and-shift invariant loss (<a href="2-depth-types-gt-metrics.html">4.2</a>): the prediction is first aligned to the ground truth "by solving for a translation (shift) and a scale factor". The model then cares only about "shape and order", "completely ignoring the absolute units". <span class="tag">L21 p7</span></p>
+<p class="aside"><span class="tag add">added precision</span> "MiDaS / DPT" is one ladder row: MiDaS is the mixed-dataset training recipe, DPT the transformer architecture. Depth-Anything-V2, the second relative row, keeps the DPT head and changes the encoder and data: see <a href="4-foundation-depth.html">4.4</a>.</p>
+
+<h3>Rung 2: two ways to add metres</h3>
+<div class="scroll"><table>
+  <tr><th></th><th>ZoeDepth <span class="tag">L21 p15</span></th><th>DA-V2-Metric-Outdoor <span class="tag">L21 p16</span></th></tr>
+  <tr><td>Starts from</td><td>"relative backbone: general visual geometry"</td><td>"DA-V2 encoder: pretrained relative foundation"</td></tr>
+  <tr><td>Extra step</td><td>"domain classifier: indoor vs outdoor"</td><td>none listed</td></tr>
+  <tr><td>Metric head</td><td>"metric bin head: adaptive depth bins"</td><td>"DPT metric head: direct depth regression"</td></tr>
+  <tr><td>Metric supervision</td><td>"domain-specific metric tuning" (here KITTI)</td><td>"Virtual KITTI 2: synthetic outdoor supervision"</td></tr>
+  <tr><td>Output</td><td>"meters on target domain"</td><td>"0-80 m output: metric depth map in meters"</td></tr>
+</table></div>
+<div class="formula">ZoeDepth:   D(u, v) = Σᵢ pᵢ(u, v) · cᵢ</div>
+<p>(u, v) is a pixel. "The head predicts a distribution over learned metric depth centers": cᵢ is the depth in metres of bin i, and pᵢ is the probability the pixel belongs to it. The output is the probability-weighted average.</p>
+<div class="formula">P_cam(u, v) = D(u, v) · K⁻¹ · [u, v, 1]ᵀ</div>
+<p>K is the intrinsics matrix. "Once D is metric, every pixel can become a 3D point candidate." <span class="tag">L21 p16</span> This is the back-projection of <a href="1-projective-geometry.html">4.1</a>.</p>
+
+<h3>Rung 3: the camera changes</h3>
+<p>The slides' measurement: DA-V2-Metric on nuScenes scored "AbsRel raw 0.555 → median-scaled 0.185". "Cause: model has no focal-length input; KITTI f ≈ 721 px vs nuScenes ≈ 1266 px." <span class="tag">L21 p20</span></p>
+
+<div class="demo">
+  <b class="hd">Demo: same car, different focal length</b>
+  <div class="ctl">
+    <span class="seg" id="fl-cam"><button data-v="721" class="on">Training camera, f = 721</button><button data-v="1266">New camera, f = 1266</button></span>
+  </div>
+  <canvas id="fl"></canvas>
+  <div class="ctl">
+    <label>Focal length f (px) <input type="range" id="fl-f" min="400" max="1400" value="721" step="1"></label>
+    <label>True distance (m) <input type="range" id="fl-z" min="5" max="50" value="20" step="1"></label>
+  </div>
+  <p class="read" id="fl-read"></p>
+  <p class="note">A longer focal length makes the same car look bigger. A model that never sees f reads "bigger" as "nearer". <span class="tag add">toy</span> This model judges distance only from the pixel height of a 1.5 m car and was trained at f = 721. Real networks use more cues; the toy does not reproduce the slide's 0.555.</p>
+</div>
+
+<div class="formula">d_metric = d_canonical · f / f_canonical</div>
+<p>The slide's caption: "focal length resolves scale". The pipeline box reads "Metric fine-tune: intrinsics / canonical cam". <span class="tag">L21 p13</span> <span class="tag add">my inference</span> In the demo, the no-focal answer plays the part of d_canonical with f_canonical = 721. The DA3 version of the same idea: "metric = focal · output / 300 (DA3 convention)". <span class="tag">L21 p18</span></p>
+<p class="aside"><span class="tag">to be added</span> The slides name Metric3D / Metric3Dv2, UniDepth / UniDepthV2 and Depth Pro, but give no architecture, loss or training data for any of them. Stated: they are metric; UniDepth and Metric3D v2 are "intrinsics-aware"; their front is strong at "meters, intrinsics/focal handling, normals". Which model predicts the camera, which uses a canonical camera, and what sets Depth Pro apart are not on the slides.</p>
+
+<div class="drill order" data-answer="MiDaS / DPT|Depth-Anything-V2|ZoeDepth-KITTI|DA-V2-Metric-Outdoor">
+  <p class="prompt"><strong>Rebuild the slide's ladder.</strong> Tap the four rows from first (2019 baseline) to last (metric SOTA style).</p>
+</div>
+
+<div class="q" data-correct="b" data-id="86e1bfb">
+  <p class="prompt">Why can MiDaS train on stereo, LiDAR, structured-light and synthetic datasets together?</p>
+  <div class="opts">
+    <button data-opt="a">It converts every dataset to metres using each camera's intrinsics</button>
+    <button data-opt="b">Its per-dataset loss first aligns the prediction to that ground truth with a scale and a shift</button>
+    <button data-opt="c">It trains a separate network for each dataset</button>
+    <button data-opt="d">It discards any dataset whose depth units are unknown</button>
+  </div>
+  <div class="explain">The loss removes the units before the error is computed, so datasets whose scales disagree can share one model. The price: relative output.</div>
+</div>
+
+<div class="q" data-correct="d" data-id="a2a86be">
+  <p class="prompt">How do the metric heads of ZoeDepth and DA-V2-Metric-Outdoor differ on the slides?</p>
+  <div class="opts">
+    <button data-opt="a">ZoeDepth regresses depth directly; DA-V2-Metric-Outdoor uses depth bins</button>
+    <button data-opt="b">Both use bins; only the encoder differs</button>
+    <button data-opt="c">ZoeDepth takes the focal length as input; DA-V2-Metric-Outdoor does not</button>
+    <button data-opt="d">ZoeDepth predicts a distribution over learned metric depth centres; DA-V2-Metric-Outdoor regresses depth directly</button>
+  </div>
+  <div class="explain">ZoeDepth: "metric bin head", D = Σ pᵢ cᵢ. DA-V2-Metric-Outdoor: "DPT metric head, direct depth regression".</div>
+</div>
+
+<div class="q" data-correct="a" data-id="5ba5fa5">
+  <p class="prompt">DA-V2-Metric scored AbsRel 0.555 raw on nuScenes and 0.185 after median scaling. Which cause do the slides give?</p>
+  <div class="opts">
+    <button data-opt="a">The model has no focal-length input, and the two cameras' focal lengths differ (about 721 px vs 1266 px)</button>
+    <button data-opt="b">It outputs relative depth, so it has no scale at all</button>
+    <button data-opt="c">nuScenes scenes lie beyond its 0–80 m range</button>
+    <button data-opt="d">The LiDAR ground truth was too sparse to score against</button>
+  </div>
+  <div class="explain">"Cause: model has no focal-length input." It is a metric checkpoint, so b is wrong: it has a scale, the wrong one for this camera.</div>
+</div>
+</details>
+
+<details class="layer">
+<summary><span class="ln">3</span>Exam detail</summary>
+
+<h3>Compare the models</h3>
+<div class="compare" data-title="Pick two models" data-a="MiDaS / DPT" data-b="ZoeDepth-KITTI">
+<script type="application/json">
+{"axes":["Depth type","Question it answers (my organisation)","How it is built and trained","Strength the slides give","Limit the slides give","Measured on KITTI (L21 p19)"],
+ "items":{
+  "MiDaS / DPT":["Relative","Is the depth order right on any image?","Mixed datasets with different scales and sensors; L = Σ λₖ Lₖ with a scale-and-shift invariant loss per dataset (ranking + dense losses); ViT / hybrid encoder + DPT decoder","'Robust relative geometry across many domains'; 'turned single-image depth into a reusable visual prior'","'Not a calibrated metric sensor by itself'","DPT-hybrid (MiDaS): aligned AbsRel 0.146, aligned δ1 0.832; no metric score"],
+  "Depth-Anything-V2":["Relative","Can pseudo labels make relative depth sharper and more robust?","DINOv2 + DPT; teacher trained on synthetic labels; 62M+ pseudo-labeled real images; small / base / large students (see 4.4)","'Sharp, robust, efficient foundation model'; 'great pretraining / pseudo-label source'","Still relative: 'a relative model can be very sharp but still need scale alignment before driving use'","V2-Small: aligned AbsRel 0.113, aligned δ1 0.882; no metric score"],
+  "ZoeDepth-KITTI":["Metric","Can a relative prior be turned into metres for one domain?","Relative backbone → domain classifier (indoor vs outdoor) → metric bin head (adaptive depth bins); D = Σ pᵢ cᵢ; domain-specific metric tuning","'Good teaching baseline: it makes the relative-to-metric transition explicit'","'KITTI tuning can perform well in-domain but does not guarantee cross-domain driving robustness'","HF port: aligned AbsRel 0.077, aligned δ1 0.933 (best aligned); metric AbsRel 0.853, metric δ1 0.000"],
+  "DA-V2-Metric-Outdoor":["Metric","Can a simple regression head on a strong encoder give outdoor metres?","DA-V2 encoder + DPT metric head (direct depth regression); Virtual KITTI 2 synthetic outdoor supervision; 0–80 m output","'Open weights, simple API, outdoor-specific metric range, and good qualitative detail'","'Synthetic-to-real mismatch, camera intrinsics, long-range scale, and temporal jitter still need driving-specific validation'; no focal-length input (0.555 raw on nuScenes)","Small: aligned AbsRel 0.121, aligned δ1 0.853; metric AbsRel 0.122, metric δ1 0.833"],
+  "UniDepthV2 / Metric3Dv2 / Depth Pro":["Metric","Do the metres survive a change of camera?","Not given on the slides. UniDepth and Metric3D v2 are listed as 'intrinsics-aware models'; all three sit on the metric front","Front is strong at 'meters, intrinsics/focal handling, normals'; 'better for BEV scale and SLAM'","Not given on the slides","Not measured on the slides"],
+  "DA3-Metric":["Metric","Do the metres survive a change of camera?","Only this is given: 'scale comes from intrinsics: metric = focal · output / 300 (DA3 convention)'","One nuScenes frame, no LiDAR input: AbsRel 0.111, δ<1.25 0.92, median scale 0.96: 'metric scale is nearly right on real images'","Raw AbsRel grows with range (0.140 at 0–10 m, 0.423 at 35–60 m); 'sim renders are a different domain'","Not in the KITTI table"]}}
+</script>
+</div>
+<p class="caption"><span class="tag">L20 p28–29 · L21 p7, p15–20</span> <span class="tag add">my inference</span> The "question" row is this page's framing, not the slides'.</p>
+
+<h3>How they are trained: loss, data, source of scale</h3>
+<div class="scroll"><table>
+  <tr><th>Ingredient</th><th>What the slides say</th><th>Which rung</th></tr>
+  <tr><td>Scale-shift-invariant loss</td><td>"Lets you train on any dataset (stereo, SfM, LiDAR, synthetic) whose depth units disagree." <span class="tag">L21 p13</span></td><td>1: MiDaS, Depth Anything</td></tr>
+  <tr><td>Data mixing</td><td>L = Σₖ λₖ Lₖ: one loss term per dataset, weighted. <span class="tag">L21 p7</span></td><td>1: MiDaS</td></tr>
+  <tr><td>Pseudo labels</td><td>"Labelled mix, 1.5 M images" → teacher (DINOv2 + DPT) → "Pseudo-labels, 62 M images" → student under "strong perturbation". <span class="tag">L21 p12</span></td><td>1: Depth Anything</td></tr>
+  <tr><td>Feature alignment</td><td>With a frozen DINOv2: "keep the semantics of a frozen encoder". <span class="tag">L21 p13</span></td><td>1: Depth Anything</td></tr>
+  <tr><td>Metric fine-tune</td><td>A metric head tuned on one domain (KITTI; Virtual KITTI 2). <span class="tag">L21 p15–16</span></td><td>2</td></tr>
+  <tr><td>Scale from the camera</td><td>"Metric scale from the focal length"; "intrinsics / canonical cam". <span class="tag">L21 p13</span></td><td>3</td></tr>
+</table></div>
+<p>The slide's one-line summary of the whole family: "Scale-shift-invariant loss + massive pseudo-labelled data; intrinsics for metric scale". <span class="tag">L21 p13</span> Their formulas are in <a href="4-foundation-depth.html">4.4</a>.</p>
+
+<h3>What the KITTI measurement shows</h3>
+<div class="scroll"><table>
+  <tr><th>Model</th><th>aligned AbsRel</th><th>aligned δ1</th><th>metric AbsRel</th><th>metric δ1</th></tr>
+  <tr><td>DPT-hybrid (MiDaS)</td><td>0.146</td><td>0.832</td><td>—</td><td>—</td></tr>
+  <tr><td>Depth Anything V2-Small</td><td>0.113</td><td>0.882</td><td>—</td><td>—</td></tr>
+  <tr><td>ZoeDepth-KITTI (HF port)</td><td>0.077</td><td>0.933</td><td>0.853</td><td>0.000</td></tr>
+  <tr><td>DA V2-Metric-Outdoor-Small</td><td>0.121</td><td>0.853</td><td>0.122</td><td>0.833</td></tr>
+</table></div>
+<p class="caption">"60 frames, LiDAR GT, Garg crop". Lower AbsRel is better, higher δ1 is better (<a href="2-depth-types-gt-metrics.html">4.2</a>). <span class="tag">L21 p19</span></p>
+<ul>
+  <li>Relative models have no metric columns: they can only be scored after alignment.</li>
+  <li>ZoeDepth-KITTI is the best after alignment, yet far off as raw metres. The slide's lesson: "'Metric' = property of the checkpoint." Hence "Report aligned AND metric." <span class="tag add">added precision</span> The slides do not say why this port's raw scale is off.</li>
+  <li>DA V2-Metric-Outdoor barely changes between aligned and metric on KITTI (0.121 vs 0.122), yet reaches 0.555 raw on nuScenes. <span class="tag">L21 p20</span> In-domain metres are not cross-camera metres.</li>
+</ul>
+
+<h3>"A set of fronts, not one winner"</h3>
+<div class="scroll"><table>
+  <tr><th>Front</th><th>Representative models</th><th>What is strong</th><th>Autonomy implication</th></tr>
+  <tr><td>Relative depth</td><td>Depth-Anything-V2</td><td>sharp, robust, efficient foundation model</td><td>great pretraining / pseudo-label source</td></tr>
+  <tr><td>Metric depth</td><td>UniDepthV2, Metric3Dv2, Depth Pro</td><td>meters, intrinsics/focal handling, normals</td><td>better for BEV scale and SLAM</td></tr>
+  <tr><td>Open geometry</td><td>MoGe / MoGe-2</td><td>3D points, metric scale, sharp details</td><td>useful for reconstruction and maps</td></tr>
+  <tr><td>Video depth</td><td>Video Depth Anything</td><td>temporal consistency for long video</td><td>training labels and mapping stability</td></tr>
+  <tr><td>Prompted depth</td><td>Prompt Depth Anything</td><td>sparse LiDAR prompts at high resolution</td><td>cheap LiDAR-assisted label generation</td></tr>
+</table></div>
+<p><span class="tag">L21 p17</span> "Rule of thumb: For driving, choose the depth model that improves calibrated BEV, occupancy, detection, or forecasting under the same downstream recipe." The slides do not rank the models inside a front.</p>
+<p>The timeline has two matching rows: "zero-shot relative" (MiDaS, DPT, Depth Anything, DA V2) and "zero-shot metric / multi-view" (ZoeDepth, Metric3D, UniDepth, Depth Pro, VGGT, Depth Anything 3). <span class="tag">L20 p27</span></p>
+
+<div class="win"><strong>How driving uses them.</strong> "For autonomy research, depth models are best used as teachers": teacher depth (DA-V2 metric / UniDepthV2) → temporal filtering → ray labels (free / occupied) → student backbone (BEVDet / FlashOcc) → downstream test. "Depth quality alone is not the paper claim." <span class="tag">L21 p25</span></div>
+
+<div class="drill sort" data-bins="Relative|Metric">
+  <p class="prompt"><strong>Sort them.</strong> Which kind of depth does each model give on the slides?</p>
+  <span data-bin="Relative" data-why="Scale-and-shift invariant loss: shape and order only.">MiDaS</span>
+  <span data-bin="Metric" data-why="Metric bin head, tuned on KITTI.">ZoeDepth-KITTI</span>
+  <span data-bin="Relative" data-why="The '2024 relative' row of the ladder.">Depth-Anything-V2</span>
+  <span data-bin="Metric" data-why="Listed on the metric-depth front; intrinsics-aware.">UniDepthV2</span>
+  <span data-bin="Metric" data-why="DPT metric head, 0–80 m output.">DA-V2-Metric-Outdoor</span>
+  <span data-bin="Relative" data-why="No metric columns in the KITTI table.">DPT-hybrid</span>
+  <span data-bin="Metric" data-why="Listed on the metric-depth front; intrinsics-aware.">Metric3Dv2</span>
+  <span data-bin="Metric" data-why="Listed on the metric-depth front.">Depth Pro</span>
+</div>
+
+<div class="q written" data-id="da61ddf">
+  <p class="prompt">A team has a camera-only car with a new camera rig. They want per-pixel depth to lift image features into BEV, and they are choosing among the depth models on the slides.</p>
+  <div class="part">
+    <p class="pp">(a) Compare MiDaS / DPT with ZoeDepth: what each outputs and how each is trained.</p>
+    <textarea></textarea>
+    <ul class="rubric">
+      <li>MiDaS / DPT outputs relative depth (shape and order, no units); ZoeDepth outputs metric depth</li>
+      <li>MiDaS mixes datasets with different scales and sensors, using a per-dataset scale-and-shift invariant loss, L = Σ λₖ Lₖ</li>
+      <li>ZoeDepth: relative pretraining, then a metric bin head (distribution over learned depth centres, D = Σ pᵢ cᵢ) with domain-specific tuning</li>
+      <li>MiDaS is robust across domains but "not a calibrated metric sensor"; ZoeDepth-KITTI can do well in-domain but does not guarantee cross-domain robustness</li>
+    </ul>
+  </div>
+  <div class="part">
+    <p class="pp">(b) Explain why a metric checkpoint tuned on one camera can fail on the new rig, and what the slides offer as fixes.</p>
+    <textarea></textarea>
+    <ul class="rubric">
+      <li>The model has no focal-length input, and the focal lengths differ (KITTI ≈ 721 px, nuScenes ≈ 1266 px)</li>
+      <li>Evidence: AbsRel 0.555 raw, 0.185 after median scaling</li>
+      <li>Fix 1: intrinsics-aware models (DA3-Metric, UniDepth, Metric3D v2); d_metric = d_canonical · f / f_canonical</li>
+      <li>Fix 2: "pass intrinsics, or fit scale on a held-out LiDAR split"</li>
+    </ul>
+  </div>
+  <div class="part">
+    <p class="pp">(c) Explain why the slides say there is no single best depth model, and how the team should choose.</p>
+    <textarea></textarea>
+    <ul class="rubric">
+      <li>"Current SOTA is a set of fronts, not one winner": relative, metric, open geometry, video, prompted, each strong at something different</li>
+      <li>Choose the model that improves calibrated BEV, occupancy, detection or forecasting under the same downstream recipe</li>
+      <li>Report aligned and metric scores; "metric" is a property of the checkpoint</li>
+      <li>Or: use the depth model as a teacher for a camera-only student, and test downstream, not on depth alone</li>
+    </ul>
+  </div>
+  <div class="explain">Each rung fixes what the one below lacks: units, then the camera. None of that counts until the depth is tested in the task it feeds.</div>
+</div>
+</details>
+
+<div class="dots">
+  <b class="hd">Connect the dots</b>
+  <ul>
+    <li><strong>Depth bins.</strong> ZoeDepth's distribution over depth centres "reappears in LSS/BEVDepth style camera-to-BEV lifting": see <a href="../m5/1-lss.html">LSS</a>, where each pixel gets a softmax over depth bins. <span class="tag">L21 p15</span></li>
+    <li><strong>Telling the network about the camera.</strong> Rung 3 here, and BEVDepth's camera-aware DepthNet, which takes intrinsics as input: <a href="../m5/2-bevdet-bevdepth.html">BEVDet and BEVDepth</a>.</li>
+    <li><strong>Depth as a teacher.</strong> LiDAR or a depth model supervises training; inference stays camera-only. The same pattern is BEVDepth's depth loss.</li>
+    <li><strong>The loss decides the depth type.</strong> Scale-and-shift invariance gives relative depth: <a href="2-depth-types-gt-metrics.html">4.2</a>. The encoder, decoder and pseudo-label recipe behind rung 1: <a href="4-foundation-depth.html">4.4</a>.</li>
+    <li><strong>No depth labels at all.</strong> The self-supervised branch of the same timeline: <a href="3-monodepth2.html">Monodepth2</a>.</li>
+  </ul>
+</div>
+
+<p class="score"></p>
+<nav class="lessons"><a href="4-foundation-depth.html">← Foundation models for depth</a><a href="quiz.html">Next: Module 4 quiz →</a></nav>
+
+</main>
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  // ---- focal length demo ----
+  // Toy: a 1.5 m tall car at true distance Z. Pixel height h = f * H / Z.
+  // A model with no focal input, trained at F0, answers Z0 = F0 * H / h = Z * F0 / f.
+  // An intrinsics-aware model rescales: Z0 * f / F0 = Z.
+  var F0 = 721, H = 1.5, ZMAX = 60;
+  var cv = document.getElementById("fl"), fs = document.getElementById("fl-f"), zs = document.getElementById("fl-z"),
+      read = document.getElementById("fl-read"), camSeg = document.getElementById("fl-cam");
+  function syncSeg() {
+    Array.prototype.forEach.call(camSeg.querySelectorAll("button"), function (b) {
+      b.classList.toggle("on", b.getAttribute("data-v") === fs.value);
+    });
+  }
+  var redraw = FG.canvas(cv, function (ctx, w, h) {
+    var fg = FG.css("--fg"), mu = FG.css("--muted"), ac = FG.css("--accent"), rule = FG.css("--rule"),
+        ok = FG.css("--ok"), bad = FG.css("--bad");
+    var f = +fs.value, Z = +zs.value, px = f * H / Z, naive = Z * F0 / f, fixed = naive * f / F0;
+    var narrow = w < 460, pad = 14;
+    ctx.textBaseline = "middle"; ctx.lineWidth = 1;
+
+    // top: the image, with the car drawn at its pixel height (image is 400 px tall in the toy)
+    var topH = narrow ? h * 0.48 : h * 0.6, iw = Math.min(w - 2 * pad, narrow ? w - 2 * pad : 300), ih = topH - 34;
+    var ix = pad, iy = 24, k = ih / 400;
+    ctx.font = "12px sans-serif"; ctx.textAlign = "left"; ctx.fillStyle = mu;
+    ctx.fillText("What the camera sees (image 400 px tall)", ix, 11);
+    ctx.strokeStyle = rule; ctx.strokeRect(ix + 0.5, iy + 0.5, iw, ih);
+    var ch = Math.min(px * k, ih - 4), cw = Math.min(ch * 1.2, iw - 8), cx = ix + iw / 2 - cw / 2, cy = iy + ih * 0.62 - ch / 2;
+    if (cy < iy + 2) cy = iy + 2; if (cy + ch > iy + ih - 2) cy = iy + ih - 2 - ch;
+    ctx.fillStyle = FG.mix(ac, FG.css("--bg"), 0.55); ctx.fillRect(cx, cy, cw, ch);
+    ctx.strokeStyle = ac; ctx.strokeRect(cx + 0.5, cy + 0.5, cw, ch);
+    ctx.fillStyle = fg;
+    var lab = "car: " + Math.round(px) + " px tall";
+    if (narrow) { ctx.textAlign = "left"; ctx.fillText(lab, ix + 6, iy + 12); }
+    else { ctx.textAlign = "left"; ctx.fillText(lab, ix + iw + 14, iy + 14);
+      ctx.fillStyle = mu; ctx.fillText("pixel height = f × 1.5 m / distance", ix + iw + 14, iy + 34);
+      ctx.fillText("f = " + f + " px, trained at f = " + F0 + " px", ix + iw + 14, iy + 54); }
+
+    // bottom: a distance axis with three answers
+    var ax0 = pad + 4, ax1 = w - pad - 4, ay = h - 22, rows = [ay - 62, ay - 42, ay - 22];
+    function X(m) { return ax0 + (ax1 - ax0) * Math.min(m, ZMAX) / ZMAX; }
+    ctx.strokeStyle = rule; ctx.beginPath(); ctx.moveTo(ax0, ay + 0.5); ctx.lineTo(ax1, ay + 0.5); ctx.stroke();
+    ctx.font = "11px sans-serif"; ctx.textAlign = "center"; ctx.fillStyle = mu;
+    for (var m = 0; m <= ZMAX; m += 10) {
+      ctx.beginPath(); ctx.moveTo(X(m) + 0.5, ay); ctx.lineTo(X(m) + 0.5, ay + 4); ctx.stroke();
+      ctx.fillText(m + (m === ZMAX ? " m" : ""), X(m), ay + 13);
+    }
+    function mark(m, row, col, text, shape) {
+      var x = X(m), y = rows[row];
+      ctx.strokeStyle = col; ctx.fillStyle = col;
+      ctx.beginPath(); ctx.moveTo(x + 0.5, ay - 6); ctx.lineTo(x + 0.5, ay + 1); ctx.stroke();
+      ctx.beginPath();
+      if (shape === "sq") ctx.rect(x - 4, y - 4, 8, 8);
+      else if (shape === "tri") { ctx.moveTo(x, y + 5); ctx.lineTo(x - 5, y - 4); ctx.lineTo(x + 5, y - 4); ctx.closePath(); }
+      else ctx.arc(x, y, 4.5, 0, 6.3);
+      ctx.fill();
+      var right = x < w * 0.55;
+      ctx.font = "12px sans-serif"; ctx.textAlign = right ? "left" : "right";
+      ctx.fillStyle = fg; ctx.fillText(text, x + (right ? 9 : -9), y);
+    }
+    mark(Z, 0, fg, "true: " + Z.toFixed(1) + " m", "dot");
+    mark(naive, 1, bad, "no focal input: " + naive.toFixed(1) + " m" + (naive > ZMAX ? " (off axis)" : ""), "sq");
+    mark(fixed, 2, ok, "× f / f_train: " + fixed.toFixed(1) + " m", "tri");
+
+    var err = Math.abs(naive - Z) / Z * 100;
+    read.textContent = "f = " + f + " px, car truly at " + Z + " m: it is " + Math.round(px) + " px tall. " +
+      (f === F0 ? "This is the training camera, so the model with no focal input answers " + naive.toFixed(1) + " m: correct."
+        : "The model with no focal input answers " + naive.toFixed(1) + " m, " + Math.round(err) + "% too " + (naive < Z ? "near" : "far") +
+          " (AbsRel " + (err / 100).toFixed(2) + " for this one object). Multiplying by f / f_train = " + (f / F0).toFixed(2) + " gives " + fixed.toFixed(1) + " m.");
+  }, function (w) { return w < 460 ? 0.8 : 0.4; });
+  fs.addEventListener("input", function () { syncSeg(); redraw(); });
+  zs.addEventListener("input", redraw);
+  FG.seg(camSeg, function (v) { fs.value = v; redraw(); });
+});
+</script>
+</body>
+</html>

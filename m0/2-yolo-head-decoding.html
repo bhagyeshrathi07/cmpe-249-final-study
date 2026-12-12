@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>0.2 The YOLO head: grids, anchors, decoding, NMS</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/guide.js" defer></script>
+</head>
+<body data-page="m0-2" data-path="m0/2-yolo-head-decoding.html" data-root="../">
+<main>
+
+<p class="crumbs"><a href="../index.html">Guide</a> › <a href="index.html">Module 0</a> › Topic 2 of 3</p>
+<p class="kicker">Module 0 · Pre-midterm detector foundations · slides L8 p20–28 · L9 p6–7 · L10 p14–19, p21 <span class="tag add">added in this fork</span></p>
+<h1>The YOLO head: grids, anchors, decoding, NMS</h1>
+<p class="subtitle">YOLOv3 fills three grids with numbers. Decoding turns the numbers into thousands of candidate boxes, and NMS keeps a few.</p>
+
+<div class="fit">
+  <b class="hd">Where this fits</b>
+  <div class="flow"><span>Image</span><i>→</i><span>Backbone</span><i>→</i><span>Neck</span><i>→</i><span class="here">Heads</span><i>→</i><span class="here">Decode</span><i>→</i><span class="here">NMS</span></div>
+  <dl>
+    <dt>Builds on</dt><dd><a href="1-two-stage-vs-one-stage.html">0.1</a>: the one-stage idea, anchors, objectness and IoU.</dd>
+    <dt>Feeds</dt><dd><a href="3-yolo-recipe-losses.html">0.3</a> improves the loss and the recipe around this head. <a href="../m1/3-label-assignment.html">1.3</a> replaces its fixed matching rule.</dd>
+    <dt>Why driving needs it</dt><dd>"Autonomous driving needs small-object sensitivity for far pedestrians, cones, signs, and traffic lights", which is what the finest grid is for.</dd>
+  </dl>
+</div>
+
+<details class="layer" open>
+<summary><span class="ln">1</span>Big picture</summary>
+
+<p><strong>The problem.</strong> A network outputs arrays of numbers, not boxes. A one-stage detector needs a fixed rule that says which numbers describe which box, for objects of very different sizes.</p>
+<p><strong>YOLO's rule: grids.</strong> The network lays a grid over the image. Every grid cell makes predictions for objects whose centre falls near it. YOLOv3 uses three grids at once, called P3, P4 and P5. The <em>stride</em> is how many image pixels one cell covers. <span class="tag">L8 p20</span></p>
+
+<svg class="diagram" viewBox="0 0 680 190" role="img" aria-label="Three grids over the same 640 by 640 image: P3 fine, P4 medium, P5 coarse">
+  <defs>
+    <pattern id="g3" x="60" y="10" width="6.875" height="6.875" patternUnits="userSpaceOnUse"><path class="d-line" d="M6.875 0V6.875H0" fill="none" stroke-width="0.6"/></pattern>
+    <pattern id="g4" x="285" y="10" width="13.75" height="13.75" patternUnits="userSpaceOnUse"><path class="d-line" d="M13.75 0V13.75H0" fill="none" stroke-width="0.8"/></pattern>
+    <pattern id="g5" x="510" y="10" width="27.5" height="27.5" patternUnits="userSpaceOnUse"><path class="d-line" d="M27.5 0V27.5H0" fill="none"/></pattern>
+  </defs>
+  <rect class="d-box" x="60" y="10" width="110" height="110"/><rect x="60" y="10" width="110" height="110" fill="url(#g3)"/>
+  <rect class="d-box" x="285" y="10" width="110" height="110"/><rect x="285" y="10" width="110" height="110" fill="url(#g4)"/>
+  <rect class="d-box" x="510" y="10" width="110" height="110"/><rect x="510" y="10" width="110" height="110" fill="url(#g5)"/>
+  <text class="d-text" x="115" y="140" text-anchor="middle">P3: 80×80, stride 8</text>
+  <text class="d-text" x="340" y="140" text-anchor="middle">P4: 40×40, stride 16</text>
+  <text class="d-text" x="565" y="140" text-anchor="middle">P5: 20×20, stride 32</text>
+  <text class="d-small" x="115" y="158" text-anchor="middle">small: pedestrians, signs</text>
+  <text class="d-small" x="340" y="158" text-anchor="middle">medium: vehicles nearby</text>
+  <text class="d-small" x="565" y="158" text-anchor="middle">large: close vehicles</text>
+  <text class="d-mut" x="340" y="182" text-anchor="middle">the same 640×640 image each time; grids drawn with fewer cells than the real ones</text>
+</svg>
+<p class="caption">"High-resolution P3 catches small objects; low-resolution P5 catches large objects." <span class="tag">L8 p20, p25</span></p>
+
+<p><strong>Each cell guesses three times.</strong> Every cell has 3 anchors (pre-set box shapes, as in <a href="1-two-stage-vs-one-stage.html">0.1</a>). For each anchor it predicts a box correction, an objectness score and class scores. Over all three grids that is 25,200 candidate boxes. <span class="tag">L8 p20</span></p>
+<p><strong>Then most are thrown away.</strong> "YOLO does not output one box per object; it outputs many candidate boxes, then scores and suppresses them." <span class="tag">L8 p27</span></p>
+
+<div class="drill order" data-answer="Image|Backbone|Neck|Heads|Decode|NMS"><p class="prompt"><strong>Rebuild the YOLO roadmap.</strong> Tap the stages in order.</p></div>
+
+<div class="q" data-correct="f" data-id="505fc9a">
+  <p class="prompt">YOLO outputs exactly one box per object, so no post-processing step is needed.</p>
+  <div class="opts tf"><button data-opt="t">True</button><button data-opt="f">False</button></div>
+  <div class="explain">False. It outputs many candidate boxes. "Postprocessing turns dense tensors into a sparse set of boxes through score thresholding and NMS."</div>
+</div>
+
+<div class="q" data-correct="t" data-id="de2e0f8">
+  <p class="prompt">In YOLOv3, the 80×80 grid (stride 8) is the one meant for small objects.</p>
+  <div class="opts tf"><button data-opt="t">True</button><button data-opt="f">False</button></div>
+  <div class="explain">True. More, smaller cells give finer positions. The 20×20 grid (stride 32) is for large objects.</div>
+</div>
+</details>
+
+<details class="layer">
+<summary><span class="ln">2</span>How it works</summary>
+
+<h3>From image to boxes</h3>
+<div class="stepper">
+  <svg class="diagram" viewBox="0 0 680 64" role="img" aria-label="YOLOv3 roadmap: image, backbone, neck, heads, decode, NMS">
+    <g data-s="1"><rect class="d-box" x="2" y="14" width="96" height="36" rx="4"/><text class="d-text" x="50" y="37" text-anchor="middle">Image</text></g>
+    <g data-s="2"><rect class="d-box" x="118" y="14" width="96" height="36" rx="4"/><text class="d-text" x="166" y="37" text-anchor="middle">Darknet-53</text></g>
+    <g data-s="3"><rect class="d-box" x="234" y="14" width="96" height="36" rx="4"/><text class="d-text" x="282" y="37" text-anchor="middle">FPN-like neck</text></g>
+    <g data-s="4"><rect class="d-box" x="350" y="14" width="96" height="36" rx="4"/><text class="d-text" x="398" y="37" text-anchor="middle">Detect</text></g>
+    <g data-s="5"><rect class="d-box" x="466" y="14" width="96" height="36" rx="4"/><text class="d-text" x="514" y="37" text-anchor="middle">Decode</text></g>
+    <g data-s="6"><rect class="d-box" x="582" y="14" width="94" height="36" rx="4"/><text class="d-text" x="629" y="37" text-anchor="middle">NMS</text></g>
+    <path class="d-line" d="M98 32h20M214 32h20M330 32h20M446 32h20M562 32h20"/>
+  </svg>
+  <div class="step" data-label="Image"><h4>Input: 3×640×640</h4><p>Three colour channels, 640 pixels high, 640 wide. <span class="tag">L8 p20</span></p></div>
+  <div class="step" data-label="Backbone"><h4>Darknet-53 shrinks the image in five stages</h4><p>"A residual CNN, similar in spirit to ResNet." Resolution is "downsampled by factors 2, 4, 8, 16, and 32". "Feature maps at strides 8, 16, and 32 become the multi-scale detection sources." <span class="tag">L8 p21</span> Its residual block is in <a href="../m1/1-backbone-blocks.html">1.1</a>.</p></div>
+  <div class="step" data-label="Neck"><h4>Top-down fusion</h4><p>The coarse P5 features are upsampled ×2 and concatenated with the backbone's P4 features; the result is upsampled again and concatenated with P3. So the fine grids also receive the deep, class-aware features. Outputs: 1024×20×20, 512×40×40, 256×80×80 (channels × height × width). <span class="tag">L8 p23</span></p></div>
+  <div class="step" data-label="Detect"><h4>One 1×1 convolution per scale</h4><p>"Three tensors enter the same Detect module." Each becomes 255 channels: 255×20×20, 255×40×40, 255×80×80. <span class="tag">L8 p24, p26</span></p></div>
+  <div class="step" data-label="Decode"><h4>Numbers become image-space boxes</h4><p>Raw outputs are offsets relative to a cell and an anchor. Decoding (below) converts them to pixel boxes. At inference the head "decodes and concatenates all scales": 25200×85. <span class="tag">L8 p24, p26</span></p></div>
+  <div class="step" data-label="NMS"><h4>Threshold, then suppress duplicates</h4><p>Drop low scores, then remove boxes that overlap a better box. Layer 3 has the rules. <span class="tag">L9 p7</span></p></div>
+</div>
+
+<h3>What one grid cell predicts</h3>
+<p>"Each scale has 3 anchors; each anchor predicts 5+C outputs." C is the number of classes. "For COCO, C=80, so no=85 and channels=3×85=255 per scale." <span class="tag">L8 p26</span></p>
+<svg class="diagram" viewBox="0 0 680 84" role="img" aria-label="The 85 numbers per anchor: 4 box numbers, 1 objectness, 80 class scores">
+  <rect class="d-accent" x="4" y="14" width="150" height="36" rx="4"/><text class="d-acc-text" x="79" y="37" text-anchor="middle">t_x  t_y  t_w  t_h</text>
+  <rect class="d-box" x="158" y="14" width="96" height="36" rx="4"/><text class="d-text" x="206" y="37" text-anchor="middle">objectness</text>
+  <rect class="d-box" x="258" y="14" width="418" height="36" rx="4"/><text class="d-text" x="467" y="37" text-anchor="middle">80 class scores: Pr(class | object)</text>
+  <text class="d-small" x="79" y="68" text-anchor="middle">4: box</text>
+  <text class="d-small" x="206" y="68" text-anchor="middle">1: object or not</text>
+  <text class="d-small" x="467" y="68" text-anchor="middle">80: COCO classes</text>
+</svg>
+<p class="caption">One anchor's 85 numbers. A cell holds three of these, so 255 channels. <span class="tag">L8 p26, p28</span></p>
+<p class="formula">Y_s ∈ R^{S×S×A×(5+C)} &nbsp; and &nbsp; score(class k) = objectness × p_k <span class="tag">L8 p27–28</span></p>
+<p>In words: an S × S grid, A anchors per cell, 5+C numbers per anchor. The final score of a box for class k is its objectness times that class's probability.</p>
+
+<h3>Decoding one box (YOLOv3)</h3>
+<p class="formula">b_x = σ(t_x) + c_x &nbsp;·&nbsp; b_y = σ(t_y) + c_y &nbsp;·&nbsp; b_w = p_w · e^{t_w} &nbsp;·&nbsp; b_h = p_h · e^{t_h} <span class="tag">L8 p28</span></p>
+<ul>
+  <li>(c_x, c_y) is the cell's position in the grid. σ is the sigmoid, which squeezes any number into 0 to 1. So "σ(t_x), σ(t_y) constrain the box center to lie near its responsible grid cell".</li>
+  <li>(p_w, p_h) is the anchor's size. It is "a scale prior; the network predicts residual log-space changes".</li>
+  <li>Multiply by the stride to get pixels: x = (σ(t_x) + c_x) · stride. <span class="tag">L10 p15</span></li>
+</ul>
+
+<div class="demo">
+  <b class="hd">Demo: decode one prediction</b>
+  <div class="ctl"><span class="seg" id="dc-mode"><button data-v="v3" class="on">YOLOv3</button><button data-v="v5">YOLOv5 / Scaled-YOLOv4</button></span></div>
+  <canvas id="dc"></canvas>
+  <div class="ctl"><label>t_x <input type="range" id="dc-x" min="-5" max="5" value="0.8" step="0.1"></label><label>t_w <input type="range" id="dc-w" min="-2" max="2.5" value="0.3" step="0.1"></label></div>
+  <p class="read" id="dc-read"></p>
+  <p class="note">In YOLOv3 the centre never leaves the shaded (responsible) cell, and a large t_w makes the box explode. Switch to YOLOv5: the centre can reach half a cell into each neighbour, and the width stops at 4 × the anchor. <span class="tag">L10 p17–18</span> <span class="tag add">toy simplifications</span> Only t_x and t_w move; t_y and t_h are fixed at 0, and the anchor is drawn 1 cell wide.</p>
+</div>
+
+<div class="q" data-correct="b" data-id="ef761f9">
+  <p class="prompt">For COCO (80 classes) with 3 anchors per cell, how many channels does each Detect output map have?</p>
+  <div class="opts">
+    <button data-opt="a">85</button><button data-opt="b">255</button>
+    <button data-opt="c">240</button><button data-opt="d">25,200</button>
+  </div>
+  <div class="explain">3 anchors × (4 box + 1 objectness + 80 classes) = 3 × 85 = 255. 85 is per anchor; 25,200 is the number of candidate boxes over all three scales.</div>
+</div>
+
+<div class="q" data-correct="c" data-id="e819aca">
+  <p class="prompt">In YOLOv3's b_x = σ(t_x) + c_x, what does the sigmoid do?</p>
+  <div class="opts">
+    <button data-opt="a">Turns t_x into the probability that an object is present</button><button data-opt="b">Scales the anchor width</button>
+    <button data-opt="c">Keeps the box centre near its responsible grid cell</button><button data-opt="d">Removes duplicate boxes</button>
+  </div>
+  <div class="explain">σ(t_x) is an offset between 0 and 1 added to the cell index c_x. Objectness is a separate output; the anchor is scaled by e^{t_w}; duplicates are removed later by NMS.</div>
+</div>
+
+<div class="q" data-correct="a" data-id="a406fae">
+  <p class="prompt">How does YOLOv3's neck combine scales?</p>
+  <div class="opts">
+    <button data-opt="a">It upsamples the coarser feature map and concatenates it with the finer backbone map</button><button data-opt="b">It averages the three output boxes of each object</button>
+    <button data-opt="c">It runs the backbone three times at three image sizes</button><button data-opt="d">It keeps only the 20×20 map and resizes its boxes</button>
+  </div>
+  <div class="explain">Top-down, FPN-style: upsample ×2, then concat with backbone P4, and again with P3. The backbone runs once; three maps come out of it.</div>
+</div>
+</details>
+
+<details class="layer">
+<summary><span class="ln">3</span>Exam detail</summary>
+
+<h3>Why three detection scales?</h3>
+<p>"A pixel-grid detector must match object size to feature-map stride." "A good detector assigns each object to the scale whose anchors best match its size." <span class="tag">L8 p25</span></p>
+<div class="scroll"><table>
+  <tr><th>Scale</th><th>Grid, stride</th><th>Objects</th><th>Candidates (3 per cell)</th></tr>
+  <tr><td>P3</td><td>80×80, 8 px</td><td>small: pedestrians, signs</td><td>19,200</td></tr>
+  <tr><td>P4</td><td>40×40, 16 px</td><td>medium: vehicles nearby</td><td>4,800</td></tr>
+  <tr><td>P5</td><td>20×20, 32 px</td><td>large: close vehicles; "strong semantic context"</td><td>1,200</td></tr>
+</table></div>
+<p><span class="tag">L8 p25 · L9 p6 · L10 p15</span> Total 25,200 boxes × 85 outputs. The slide's reasons: "Scale assignment reduces extreme regression targets" and "multi-scale outputs improve recall across object sizes".</p>
+<p><strong>Shapes.</strong> Training keeps three separate tensors, B × 3 × 80 × 80 × 85 and so on: batch, anchors, grid height, grid width, numbers per anchor. Inference concatenates them. "For custom data with C classes: 5 + C." <span class="tag">L10 p16</span></p>
+
+<h3>The training objective</h3>
+<p class="formula">L = λ_box L_box + λ_obj L_obj + λ_cls L_cls <span class="tag">L9 p6</span></p>
+<div class="scroll"><table>
+  <tr><th>Term</th><th>What the slide says</th></tr>
+  <tr><td>Box (localization)</td><td>"Early YOLO used coordinate losses; modern variants use IoU/GIoU/DIoU/CIoU for geometric alignment." See <a href="3-yolo-recipe-losses.html">0.3</a>.</td></tr>
+  <tr><td>Objectness</td><td>"Binary cross-entropy asks: does this anchor-cell correspond to an object?"</td></tr>
+  <tr><td>Class</td><td>"Multi-label or softmax-style classification over target categories."</td></tr>
+</table></div>
+<p>Which predictions get which loss: <strong>matched</strong> → "positive box + cls + obj"; <strong>unmatched</strong> → "background obj only"; <strong>ignored</strong> → "near match no loss / soft". <span class="tag">L9 p6</span></p>
+<p><strong>Who is responsible?</strong> "Positive assignment typically depends on IoU between anchors and ground-truth boxes." <span class="tag">L9 p6</span> YOLOv5 instead compares sizes: positive if max(w_gt/a_w, a_w/w_gt, h_gt/a_h, a_h/h_gt) &lt; τ, and it "additionally assigns nearby grid cells when the GT center is close to a grid boundary". "More positives per object improve recall and center localization, but too many positives increase duplicate predictions." <span class="tag">L10 p19</span> The full story is <a href="../m1/3-label-assignment.html">1.3</a>.</p>
+
+<h3>YOLOv3 vs YOLOv5 decoding</h3>
+<div class="scroll"><table>
+  <tr><th></th><th>YOLOv3</th><th>YOLOv5 / Scaled-YOLOv4</th></tr>
+  <tr><td>Centre</td><td>b_x = σ(t_x) + c_x; offset in (0, 1)</td><td>b_x = (2σ(t_x) − 0.5 + c_x) · s; offset in (−0.5, 1.5), "enabling neighboring-cell assignment"</td></tr>
+  <tr><td>Size</td><td>b_w = p_w · e^{t_w}; unbounded</td><td>b_w = a_w · (2σ(t_w))²; "maps to (0, 4a)"</td></tr>
+</table></div>
+<p>"The squared sigmoid avoids the unbounded exponential used by YOLOv3. This helps stabilize gradients for extreme box sizes." Width and height "still depend on anchor dimensions". <span class="tag">L10 p17–18</span></p>
+
+<h3>Thresholding and NMS</h3>
+<div class="drill order" data-answer="Decode boxes|Class score|Threshold|NMS|Final boxes"><p class="prompt"><strong>Rebuild inference post-processing.</strong> <span class="tag">L9 p7</span></p></div>
+<p class="formula">IoU(A,B) = area(A ∩ B) / area(A ∪ B) &nbsp;·&nbsp; "NMS: keep highest-score box, suppress boxes with IoU &gt; τ" <span class="tag">L9 p7</span></p>
+<div class="compare" data-title="Pick two NMS variants" data-a="Hard NMS" data-b="Soft-NMS">
+<script type="application/json">
+{"axes":["Rule","What it changes"],
+ "items":{
+  "Hard NMS":["Sort boxes by score. Keep the highest-scoring box, remove boxes with IoU above threshold.","Overlapping boxes are deleted outright"],
+  "Soft-NMS":["Do not remove boxes immediately; decay their scores based on overlap: score_i ← score_i · f(IoU(M, b_i)), M being the selected high-score box.","Overlapping boxes survive with lower scores"],
+  "DIoU-NMS":["Use both overlap and center-distance signals.","Reduces mistaken suppression; useful when boxes overlap but refer to distinct objects"]}}
+</script>
+</div>
+<p><span class="tag">L10 p3, p21</span></p>
+<ul>
+  <li>"NMS is not a neural network layer; it is a geometric postprocessing step." <span class="tag">L9 p7</span></li>
+  <li>"Thresholds affect precision-recall tradeoff and must be tuned for deployment." <span class="tag">L9 p7</span></li>
+  <li>"A high-confidence false positive can suppress a nearby true object." <span class="tag">L10 p21</span></li>
+</ul>
+
+<div class="q written" data-id="6a2c6db">
+  <p class="prompt">A YOLOv3-style detector on a car's front camera misses far pedestrians and sometimes reports two boxes on one car.</p>
+  <div class="part">
+    <p class="pp">(a) Explain why the detector has three detection scales and which one matters for the far pedestrians.</p>
+    <textarea></textarea>
+    <ul class="rubric">
+      <li>Object size must be matched to feature-map stride; each object goes to the scale whose anchors best match its size</li>
+      <li>P3 (80×80, stride 8) for small, P4 (40×40, stride 16) for medium, P5 (20×20, stride 32) for large</li>
+      <li>Far pedestrians are small, so P3, the high-resolution grid</li>
+      <li>Benefit: reduces extreme regression targets / improves recall across object sizes</li>
+    </ul>
+  </div>
+  <div class="part">
+    <p class="pp">(b) Compare YOLOv3 and YOLOv5 box decoding, for the centre and for the size, and explain why YOLOv5 changed it.</p>
+    <textarea></textarea>
+    <ul class="rubric">
+      <li>YOLOv3 centre: σ(t) + cell index, offset in (0, 1), inside the responsible cell</li>
+      <li>YOLOv5 centre: 2σ(t) − 0.5, offset in (−0.5, 1.5), so neighbouring cells can also be assigned</li>
+      <li>YOLOv3 size: anchor × e^t, unbounded; YOLOv5: anchor × (2σ(t))², bounded to (0, 4 × anchor)</li>
+      <li>Why: stability; avoids the unbounded exponential, stabilizes gradients for extreme box sizes</li>
+    </ul>
+  </div>
+  <div class="part">
+    <p class="pp">(c) Explain how the dense predictions become final boxes, and what could cause the duplicate boxes.</p>
+    <textarea></textarea>
+    <ul class="rubric">
+      <li>Decode boxes, compute class score = objectness × class probability, drop boxes under a score threshold</li>
+      <li>NMS: keep the highest-score box, suppress boxes whose IoU with it is above τ</li>
+      <li>Duplicates: NMS IoU threshold not tuned (too high), or too many positives per object in assignment</li>
+      <li>NMS is geometric post-processing, not a learned layer; thresholds trade precision against recall</li>
+    </ul>
+  </div>
+  <div class="explain">The same three levers appear on the slides as debugging habits: check stride and scale, check the decoding, then tune score and IoU thresholds.</div>
+</div>
+</details>
+
+<div class="dots">
+  <b class="hd">Connect the dots</b>
+  <ul>
+    <li><strong>Who is responsible for this object.</strong> Here: the cell near the centre and the anchor that fits. Next: predictions choose (<a href="../m1/3-label-assignment.html">1.3</a>), then object queries with one-to-one matching (<a href="../m1/4-detr-hungarian.html">1.4</a>).</li>
+    <li><strong>IoU used again.</strong> It labels anchors (<a href="1-two-stage-vs-one-stage.html">0.1</a>), drives NMS here, becomes the box loss in <a href="3-yolo-recipe-losses.html">0.3</a>, and decides true positives in <a href="../m3/1-benchmarks-metrics.html">3.1</a>.</li>
+    <li><strong>NMS disappears later.</strong> DETR-style detectors output a set with no duplicates to suppress: <a href="../m1/4-detr-hungarian.html">1.4</a>, <a href="../m1/6-rt-detr.html">1.6</a>.</li>
+    <li><strong>Grid plus dense head returns in 3D.</strong> PointPillars runs the same kind of head on a bird's-eye-view grid: <a href="../m3/2-pointpillars.html">3.2</a>.</li>
+  </ul>
+</div>
+
+<p class="score"></p>
+<nav class="lessons"><a href="1-two-stage-vs-one-stage.html">← Two-stage vs one-stage</a><a href="3-yolo-recipe-losses.html">Next: YOLO recipe and losses →</a></nav>
+
+</main>
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  var cv = document.getElementById("dc"), sx = document.getElementById("dc-x"), sw = document.getElementById("dc-w"), read = document.getElementById("dc-read");
+  var mode = "v3";
+  function sig(t) { return 1 / (1 + Math.exp(-t)); }
+  var redraw = FG.canvas(cv, function (ctx, w, h) {
+    var fg = FG.css("--fg"), mu = FG.css("--muted"), ac = FG.css("--accent"), rule = FG.css("--rule"), ok = FG.css("--ok");
+    var cols = 6, cs = w / cols, rows = Math.ceil(h / cs), ci = 2, cj = 1;
+    var tx = +sx.value, tw = +sw.value, s = sig(tx);
+    var off = mode === "v3" ? s : 2 * s - 0.5, lo = mode === "v3" ? 0 : -0.5, hi = mode === "v3" ? 1 : 1.5;
+    var mul = mode === "v3" ? Math.exp(tw) : Math.pow(2 * sig(tw), 2);
+    var pw = 1, ph = 1.4, bx = (ci + off) * cs, by = (cj + 0.5) * cs, bw = pw * mul * cs, bh = ph * cs;
+    ctx.fillStyle = ok; ctx.globalAlpha = 0.18; ctx.fillRect(ci * cs, cj * cs, cs, cs); ctx.globalAlpha = 1;
+    ctx.strokeStyle = rule; ctx.lineWidth = 1;
+    for (var i = 0; i <= cols; i++) { ctx.beginPath(); ctx.moveTo(i * cs, 0); ctx.lineTo(i * cs, h); ctx.stroke(); }
+    for (var j = 0; j <= rows; j++) { ctx.beginPath(); ctx.moveTo(0, j * cs); ctx.lineTo(w, j * cs); ctx.stroke(); }
+    ctx.font = "12px sans-serif"; ctx.textAlign = "left"; ctx.fillStyle = fg;
+    if (cs >= 96) ctx.fillText("responsible cell", ci * cs + 4, cj * cs + 14);
+    // range the centre can reach
+    ctx.strokeStyle = ac; ctx.lineWidth = 5; ctx.globalAlpha = 0.45;
+    ctx.beginPath(); ctx.moveTo((ci + lo) * cs, 8); ctx.lineTo((ci + hi) * cs, 8); ctx.stroke(); ctx.globalAlpha = 1;
+    ctx.fillStyle = ac; ctx.fillText("range the centre can reach", (ci + lo) * cs, 24);
+    // anchor (dashed) and decoded box (solid)
+    ctx.strokeStyle = mu; ctx.lineWidth = 1.5; ctx.setLineDash([5, 4]);
+    ctx.strokeRect(bx - pw * cs / 2, by - ph * cs / 2, pw * cs, ph * cs); ctx.setLineDash([]);
+    ctx.strokeStyle = ac; ctx.lineWidth = 2.5; ctx.strokeRect(bx - bw / 2, by - bh / 2, bw, bh);
+    ctx.fillStyle = ac; ctx.beginPath(); ctx.arc(bx, by, 4, 0, 6.3); ctx.fill();
+    ctx.fillStyle = mu; ctx.fillText("dashed: anchor   solid: decoded box", 6, h - 8);
+    read.textContent = (mode === "v3"
+      ? "σ(t_x) = " + s.toFixed(2) + ", so the centre sits " + off.toFixed(2) + " of a cell from the cell's left edge. Width = anchor × e^(t_w) = " + mul.toFixed(2) + " × anchor (no upper limit)."
+      : "2σ(t_x) − 0.5 = " + off.toFixed(2) + " of a cell from the cell's left edge" + (off < 0 || off > 1 ? " (inside the neighbouring cell)" : "") + ". Width = anchor × (2σ(t_w))² = " + mul.toFixed(2) + " × anchor (never above 4).");
+  }, function (w) { return w < 460 ? 0.62 : 0.5; });
+  sx.addEventListener("input", redraw); sw.addEventListener("input", redraw);
+  FG.seg(document.getElementById("dc-mode"), function (v) { mode = v; redraw(); });
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>5.8 PETRv2 and BEVFusion</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/guide.js" defer></script>
+</head>
+<body data-page="m5-8" data-path="m5/8-petrv2-bevfusion.html" data-root="../">
+<main>
+
+<p class="crumbs"><a href="../index.html">Guide</a> › <a href="index.html">Module 5</a> › Topic 8 of 9</p>
+<p class="kicker">Module 5 · Multi-camera BEV · slides L22 p23, 27–30 · L23 p14–21 · L18 p17 · L19 p27 · L24 p37 <span class="tag add">added in this fork</span></p>
+<h1>PETRv2 and BEVFusion</h1>
+<p class="subtitle">Two upgrades to models you already know: PETR gets a memory and more tasks, and the camera BEV map gets a LiDAR partner.</p>
+
+<div class="fit">
+  <b class="hd">Where this fits</b>
+  <div class="flow"><span>Cameras (and LiDAR)</span><i>→</i><span>Features</span><i>→</i><span class="here">One shared 3D frame</span><i>→</i><span>Task heads</span><i>→</i><span>Planning</span></div>
+  <dl>
+    <dt>Builds on</dt><dd><a href="3-detr3d-petr.html">PETR and StreamPETR</a>: 3D position embeddings and queries. <a href="1-lss.html">LSS</a> and <a href="2-bevdet-bevdepth.html">BEVDet</a>: lifting camera features onto a BEV grid.</dd>
+    <dt>Feeds</dt><dd><a href="../m6/1-uniad.html">UniAD</a>, which also runs several tasks on one shared representation.</dd>
+    <dt>Why driving needs it</dt><dd>"LiDAR gives geometry for free, cameras give semantics for free — fusion combines them." <span class="tag">L19 p27</span></dd>
+  </dl>
+</div>
+
+<details class="layer" open>
+<summary><span class="ln">1</span>Big picture</summary>
+
+<h3>PETRv2: PETR with a memory and more jobs</h3>
+<p><a href="3-detr3d-petr.html">PETR</a> looks at one moment in time and outputs boxes only. PETRv2 adds three things. <span class="tag">L22 p29–30</span></p>
+<ul>
+  <li><strong>Time.</strong> It also reads the previous frame, after lining it up with the current one.</li>
+  <li><strong>A smarter position embedding.</strong> The 3D position code now depends on what the image shows.</li>
+  <li><strong>More tasks.</strong> Detection, BEV segmentation and lane detection share one network.</li>
+</ul>
+
+<h3>BEVFusion: two sensors, one grid</h3>
+<p>A camera sees what things are but has to guess distance. A LiDAR measures distance but its points are sparse. The slide's wording: camera gives "semantics • texture • long range", LiDAR gives "metric geometry • sparse surfaces". <span class="tag">L23 p14</span></p>
+<p>BEVFusion turns each sensor's features into a bird's-eye-view (BEV) grid, a top-down map around the car, and joins them there. It "unifies camera and LiDAR features in a shared BEV space instead of mapping one modality to the other". <span class="tag">L23 p16</span></p>
+
+<div class="demo">
+  <b class="hd">Demo: where should the two sensors meet?</b>
+  <div class="ctl"><span class="seg" id="fu-mode"><button data-v="cam" class="on">LiDAR → camera image</button><button data-v="lidar">Camera → LiDAR points</button><button data-v="bev">Both → BEV grid</button></span></div>
+  <canvas id="fu"></canvas>
+  <p class="read" id="fu-read"></p>
+  <p class="note"><span class="tag add">how this toy is simplified</span> Top: the scene from above, the car at the left looking right. Bottom: one camera image as a row of 40 pixel columns. Flat world, one camera, invented sizes. In the BEV mode every cell in view is filled; a real lift spreads features along each ray by depth (<a href="1-lss.html">5.1</a>).</p>
+</div>
+
+<div class="q" data-correct="f" data-id="b66a3f4">
+  <p class="prompt">PETRv2 keeps PETR's fixed, purely geometric mapping from a 3D coordinate to its position embedding.</p>
+  <div class="opts tf"><button data-opt="t">True</button><button data-opt="f">False</button></div>
+  <div class="explain">False. PETRv2's feature-guided position encoder uses the 2D image features to modulate the embedding, so it "becomes data-adaptive".</div>
+</div>
+
+<div class="q" data-correct="t" data-id="43ae883">
+  <p class="prompt">In BEVFusion, LiDAR features are an input to the model, not only a label used during training.</p>
+  <div class="opts tf"><button data-opt="t">True</button><button data-opt="f">False</button></div>
+  <div class="explain">True. "Fuse camera BEV/voxel features with LiDAR BEV/voxel features." Using LiDAR only as a training teacher is <a href="2-bevdet-bevdepth.html">BEVDepth</a>.</div>
+</div>
+</details>
+
+<details class="layer">
+<summary><span class="ln">2</span>How it works</summary>
+
+<h3>PETRv2, step by step</h3>
+<div class="stepper">
+  <svg class="diagram" viewBox="0 0 680 172" role="img" aria-label="PETRv2: the current frame gives 2D features and 3D coordinates. The previous frame's 3D coordinates are aligned to the current frame, then both frames are concatenated. A feature-guided position encoder feeds a transformer decoder with task queries, followed by segmentation, detection and lane heads.">
+    <g data-s="1">
+      <rect class="d-box" x="2" y="66" width="92" height="40" rx="4"/><text class="d-text" x="48" y="83" text-anchor="middle">Frame t</text><text class="d-small" x="48" y="98" text-anchor="middle">multi-view images</text>
+      <rect class="d-box" x="112" y="40" width="100" height="36" rx="4"/><text class="d-text" x="162" y="63" text-anchor="middle">2D features</text>
+      <rect class="d-box" x="112" y="96" width="100" height="36" rx="4"/><text class="d-text" x="162" y="119" text-anchor="middle">3D coordinates</text>
+      <path class="d-line" d="M94 80L112 60M94 92L112 112"/>
+    </g>
+    <g data-s="2">
+      <rect class="d-box" x="112" y="2" width="100" height="30" rx="4"/><text class="d-text" x="162" y="22" text-anchor="middle">Frame t−1</text>
+      <rect class="d-box" x="228" y="2" width="96" height="30" rx="4"/><text class="d-text" x="276" y="22" text-anchor="middle">Align (A)</text>
+      <path class="d-line" d="M212 17h16"/>
+    </g>
+    <g data-s="3">
+      <rect class="d-box" x="228" y="66" width="96" height="40" rx="4"/><text class="d-text" x="276" y="83" text-anchor="middle">Concat (C)</text><text class="d-small" x="276" y="98" text-anchor="middle">t−1 with t</text>
+      <path class="d-line" d="M276 32v34M212 58L228 78M212 114L228 94"/>
+    </g>
+    <g data-s="4">
+      <rect class="d-box" x="340" y="52" width="104" height="68" rx="4"/><text class="d-text" x="392" y="76" text-anchor="middle">Feature-guided</text><text class="d-text" x="392" y="92" text-anchor="middle">position</text><text class="d-text" x="392" y="108" text-anchor="middle">encoder</text>
+      <path class="d-line" d="M324 86h16"/>
+    </g>
+    <g data-s="5">
+      <rect class="d-box" x="460" y="52" width="96" height="68" rx="4"/><text class="d-text" x="508" y="82" text-anchor="middle">Transformer</text><text class="d-text" x="508" y="98" text-anchor="middle">decoder</text>
+      <path class="d-line" d="M444 86h16M508 142v-22"/>
+      <text class="d-small" x="508" y="156" text-anchor="middle">det / seg / lane queries</text>
+    </g>
+    <g data-s="6">
+      <rect class="d-box" x="580" y="14" width="98" height="30" rx="4"/><text class="d-text" x="629" y="34" text-anchor="middle">Seg head</text>
+      <rect class="d-box" x="580" y="71" width="98" height="30" rx="4"/><text class="d-text" x="629" y="91" text-anchor="middle">Det head</text>
+      <rect class="d-box" x="580" y="128" width="98" height="30" rx="4"/><text class="d-text" x="629" y="148" text-anchor="middle">Lane head</text>
+      <path class="d-line" d="M556 72L580 32M556 86h24M556 100L580 140"/>
+    </g>
+  </svg>
+  <div class="step" data-label="Frame t"><h4>The current frame, as in PETR</h4><p>A backbone gives 2D features for every camera. Each pixel also gets 3D coordinates along its ray, as in <a href="3-detr3d-petr.html">PETR</a>.</p></div>
+  <div class="step" data-label="Align t−1"><h4>Line up the previous frame</h4><p>"The challenge in temporal modeling: aligning object/scene positions across frames (ego motion, moving objects)." The car has moved, so the old 3D coordinates describe space from the old car position. PETRv2 fixes this by "aligning the 3D coordinates of previous frames with the current frame" in the 3D position embedding space. <span class="tag">L22 p29</span></p></div>
+  <div class="step" data-label="Concatenate"><h4>Join the two frames</h4><p>The figure concatenates the t−1 features with the t features, and the aligned t−1 coordinates with the t coordinates. <span class="tag">L22 p28</span> <span class="tag add">my reading of the figure</span> The decoder then sees both frames as one larger set of image features.</p></div>
+  <div class="step" data-label="FPE"><h4>Feature-guided position encoder (FPE)</h4><p>"PETR used a fixed mapping from 3D coordinate to embedding (via MLP) independent of image features." The FPE "uses actual 2D image features to modulate the 3D position embedding". The embedding becomes "data-adaptive (depends on image feature content) rather than purely geometric", so it is "more responsive to actual image appearance/depth cues". <span class="tag">L22 p29</span></p></div>
+  <div class="step" data-label="Task queries"><h4>One decoder, a query set per task</h4><p>"Det queries" for detection, "seg queries" for BEV segmentation, "lane queries" for lane detection. They "are initialized in different spaces (e.g., BEV space for segmentation queries, 3D space for lane queries) and share the same backbone/transformer". <span class="tag">L22 p30</span></p></div>
+  <div class="step" data-label="Heads"><h4>Heads and losses</h4><p>Detection: "Hungarian matching (like PETR)". Segmentation: "focal loss / cross‐entropy on BEV segmentation map". Lane: "focal + L1 offsets". <span class="tag">L22 p30</span> The figure draws only the seg and det heads; the lane task is in the slide text.</p></div>
+</div>
+
+<h3>PETRv2 against StreamPETR</h3>
+<p>Both give PETR a memory, at different levels. <span class="tag">L22 p10, p27–30</span></p>
+<div class="compare" data-title="Pick two" data-a="PETRv2" data-b="StreamPETR">
+<script type="application/json">
+{"axes":["What is kept from the past","How it is lined up","Position embedding","Tasks on the slides"],
+ "items":{
+  "PETR":["Nothing: a single timestamp","Not needed","Fixed mapping from 3D coordinate to embedding (an MLP), independent of image features","3D detection"],
+  "PETRv2":["The previous frame's image features and 3D coordinates","Aligns the 3D coordinates of previous frames with the current frame, in 3D position embedding space","Feature-guided: modulated by the 2D image features, so data-adaptive","Detection, BEV segmentation and lane detection, with task-specific queries"],
+  "StreamPETR":["Top-K object queries in a memory queue (one slide says a 'feature queue')","Transformed into the current ego frame using the vehicle's pose; 'without BEV projection'","★ As PETR","'Online real-time 3D detection on video sequences'"]}}
+</script>
+</div>
+<p>★ is <span class="tag add">my reading</span>. In short: PETRv2 carries the past as <em>image-level</em> information (every pixel's coordinates are re-aligned). StreamPETR carries it as <em>object-level</em> information (a few queries). <span class="tag add">my inference</span></p>
+
+<h3>BEVFusion, step by step</h3>
+<div class="stepper">
+  <svg class="diagram" viewBox="0 0 680 150" role="img" aria-label="BEVFusion: a camera branch (images, camera encoder, camera-to-BEV view transform) and a LiDAR branch (point cloud, LiDAR encoder, flatten along z) each give features in BEV. They are joined, passed through a BEV encoder, and task-specific heads output BEV map segmentation and 3D object detection.">
+    <g data-s="1">
+      <rect class="d-box" x="2" y="8" width="92" height="40" rx="4"/><text class="d-text" x="48" y="25" text-anchor="middle">Multi-view</text><text class="d-text" x="48" y="40" text-anchor="middle">images</text>
+      <rect class="d-box" x="106" y="8" width="92" height="40" rx="4"/><text class="d-text" x="152" y="25" text-anchor="middle">Camera</text><text class="d-text" x="152" y="40" text-anchor="middle">encoder</text>
+      <rect class="d-box" x="210" y="8" width="108" height="40" rx="4"/><text class="d-text" x="264" y="25" text-anchor="middle">Camera-to-BEV</text><text class="d-text" x="264" y="40" text-anchor="middle">view transform</text>
+      <rect class="d-box" x="330" y="8" width="92" height="40" rx="4"/><text class="d-text" x="376" y="25" text-anchor="middle">Camera feat.</text><text class="d-small" x="376" y="40" text-anchor="middle">in BEV</text>
+      <path class="d-line" d="M94 28h12M198 28h12M318 28h12"/>
+    </g>
+    <g data-s="2">
+      <rect class="d-box" x="2" y="102" width="92" height="40" rx="4"/><text class="d-text" x="48" y="119" text-anchor="middle">LiDAR</text><text class="d-text" x="48" y="134" text-anchor="middle">point cloud</text>
+      <rect class="d-box" x="106" y="102" width="92" height="40" rx="4"/><text class="d-text" x="152" y="119" text-anchor="middle">LiDAR</text><text class="d-text" x="152" y="134" text-anchor="middle">encoder</text>
+      <rect class="d-box" x="210" y="102" width="108" height="40" rx="4"/><text class="d-text" x="264" y="119" text-anchor="middle">Flatten</text><text class="d-small" x="264" y="134" text-anchor="middle">along z-axis</text>
+      <rect class="d-box" x="330" y="102" width="92" height="40" rx="4"/><text class="d-text" x="376" y="119" text-anchor="middle">LiDAR feat.</text><text class="d-small" x="376" y="134" text-anchor="middle">in BEV</text>
+      <path class="d-line" d="M94 122h12M198 122h12M318 122h12"/>
+    </g>
+    <g data-s="3">
+      <path class="d-line" d="M400 48L434 68M400 102L434 82"/>
+      <text class="d-small" x="400" y="79" text-anchor="middle">join</text>
+    </g>
+    <g data-s="4">
+      <rect class="d-box" x="436" y="52" width="92" height="46" rx="4"/><text class="d-text" x="482" y="72" text-anchor="middle">BEV encoder</text><text class="d-small" x="482" y="88" text-anchor="middle">fused BEV out</text>
+    </g>
+    <g data-s="5">
+      <rect class="d-box" x="548" y="14" width="130" height="40" rx="4"/><text class="d-text" x="613" y="31" text-anchor="middle">BEV map</text><text class="d-text" x="613" y="46" text-anchor="middle">segmentation</text>
+      <rect class="d-box" x="548" y="96" width="130" height="40" rx="4"/><text class="d-text" x="613" y="113" text-anchor="middle">3D object</text><text class="d-text" x="613" y="128" text-anchor="middle">detection</text>
+      <path class="d-line" d="M528 68L548 40M528 82L548 110"/>
+    </g>
+  </svg>
+  <div class="step" data-label="Camera branch"><h4>Camera branch</h4><p>A camera encoder gives image features. A "Camera-to-BEV View Transform" places them on the BEV grid. <span class="tag">L23 p17</span> <span class="tag add">added</span> The slides do not say here which transform; the lift-and-splat of <a href="1-lss.html">5.1</a> and <a href="2-bevdet-bevdepth.html">5.2</a> is the kind of step that does this job.</p></div>
+  <div class="step" data-label="LiDAR branch"><h4>LiDAR branch</h4><p>A LiDAR encoder turns the point cloud into 3D features. "Flatten (along z-axis)" removes the height axis. What is left is a top-down map: LiDAR features in BEV. <span class="tag">L23 p17</span> No depth has to be guessed: LiDAR points already come with metric positions.</p></div>
+  <div class="step" data-label="Join"><h4>Same grid, so join cell by cell</h4><p>Both maps now cover the same ground cells. The slide's formula for its own simple version:</p><p class="formula">V_fused = Decoder([V_camera ; V_LiDAR])</p><p>The semicolon means concatenation: the two feature vectors of a cell are stacked into one longer vector. <span class="tag">L23 p15</span></p></div>
+  <div class="step" data-label="BEV encoder"><h4>BEV encoder</h4><p>It "fuses the unified BEV features with a fully-convolutional BEV encoder". <span class="tag">L23 p17</span> In words: 2D convolutions over the joined map, giving "Fused BEV Features".</p></div>
+  <div class="step" data-label="Heads"><h4>Task-specific heads</h4><p>The figure shows "BEV Map Segmentation" and "3D Object Detection" heads on the same fused map, with "…" between them. That is the "Multi-Task" in the title. <span class="tag">L23 p17</span></p></div>
+</div>
+
+<div class="drill order" data-answer="Encode each sensor|Transform each to BEV|Join on the grid|BEV encoder|Task heads"><p class="prompt"><strong>Rebuild BEVFusion.</strong> Tap the stages in order.</p></div>
+
+<div class="drill sort" data-bins="Camera stream|LiDAR stream">
+  <p class="prompt"><strong>Sort them.</strong> Which sensor does the slide credit with each?</p>
+  <span data-bin="Camera stream" data-why="'semantics • texture • long range'">semantics</span>
+  <span data-bin="LiDAR stream" data-why="'metric geometry • sparse surfaces'">metric geometry</span>
+  <span data-bin="Camera stream" data-why="'semantics • texture • long range'">texture</span>
+  <span data-bin="LiDAR stream" data-why="'metric geometry • sparse surfaces'">sparse surfaces</span>
+  <span data-bin="Camera stream" data-why="'semantics • texture • long range'">long range</span>
+</div>
+
+<div class="q" data-correct="b" data-id="4360edd">
+  <p class="prompt">How does PETRv2 line up the previous frame with the current one?</p>
+  <div class="opts">
+    <button data-opt="a">It warps the previous frame's BEV map by the ego motion</button>
+    <button data-opt="b">It aligns the previous frame's 3D coordinates with the current frame, in 3D position embedding space</button>
+    <button data-opt="c">It keeps the top-K object queries in a memory queue</button>
+    <button data-opt="d">It stacks the old and new images with no alignment</button>
+  </div>
+  <div class="explain">The slide's phrase is "aligning the 3D coordinates of previous frames with the current frame". Option a is <a href="4-bevformer.html">BEVFormer</a>'s kind of memory; option c is StreamPETR.</div>
+</div>
+
+<div class="q" data-correct="a" data-id="e6b37bf">
+  <p class="prompt">What does PETRv2's feature-guided position encoder change?</p>
+  <div class="opts">
+    <button data-opt="a">The 3D position embedding is modulated by the 2D image features, so it depends on image content</button>
+    <button data-opt="b">The position embedding is replaced by a predicted depth distribution per pixel</button>
+    <button data-opt="c">The 3D coordinates are dropped and only 2D pixel positions are encoded</button>
+    <button data-opt="d">LiDAR depth is projected into the image to supervise the embedding</button>
+  </div>
+  <div class="explain">"The 3D PE becomes data-adaptive (depends on image feature content) rather than purely geometric." Option b is lift-splat; option d is BEVDepth.</div>
+</div>
+
+<div class="q" data-correct="c" data-id="f69db81">
+  <p class="prompt">In the BEVFusion figure, how do the LiDAR features reach the BEV grid?</p>
+  <div class="opts">
+    <button data-opt="a">A depth distribution is predicted for every LiDAR point</button>
+    <button data-opt="b">The points are projected into each camera image</button>
+    <button data-opt="c">The LiDAR features are flattened along the z-axis</button>
+    <button data-opt="d">BEV queries collect them by cross-attention</button>
+  </div>
+  <div class="explain">"Flatten (along z-axis)". LiDAR features are already in metric 3D, so removing height is enough. Projecting points into the image is the "to camera" route that the figure calls geometric-lossy.</div>
+</div>
+</details>
+
+<details class="layer">
+<summary><span class="ln">3</span>Exam detail</summary>
+
+<h3>Why meet in BEV</h3>
+<p>The slide's first figure compares three places to fuse. <span class="tag">L23 p16</span></p>
+<div class="scroll"><table>
+  <tr><th>Where</th><th>Slide's label</th><th>What goes wrong, or right</th></tr>
+  <tr><td>LiDAR points projected into the camera image</td><td>"To Camera: geometric-lossy"</td><td>"close (red) and faraway (blue) points in 3D are neighbors in 2D"</td></tr>
+  <tr><td>Camera features attached to LiDAR points</td><td>"To LiDAR: semantic-lossy"</td><td><span class="tag add">my reading</span> Only pixels that a sparse LiDAR point lands on are used; the rest of the image is dropped</td></tr>
+  <tr><td>Both in one BEV grid</td><td>"Shared BEVFusion space"</td><td>"It preserves camera's semantic density and LiDAR's geometric structure"</td></tr>
+</table></div>
+<ul>
+  <li>BEV is the "planner frame, easy fusion"; its cost is "height squashed". <span class="tag">L19 p27</span></li>
+  <li>"LiDAR anchors geometry; camera supplies semantics and texture." "Fusion can be early, middle, late, or attention-based." <span class="tag">L23 p15</span></li>
+  <li><span class="tag add">added vocabulary</span> Papers call the second row <em>point-level</em> fusion, and fusing per candidate box <em>proposal-level</em> fusion. The slides use neither term.</li>
+</ul>
+
+<h3>The slide's two warnings about fusion</h3>
+<div class="win">"Fusion helps only when sensors add unique information." <span class="tag">L23 p14</span></div>
+<ul>
+  <li>"When LiDAR already solves geometry, camera gains may be small unless semantics or far-range recall matter."</li>
+  <li>"Report camera-only, LiDAR-only, and fusion arms; otherwise fusion attribution is impossible." In words: without the two single-sensor results, you cannot tell which sensor earned the score.</li>
+</ul>
+
+<h3>BEVDepth against BEVFusion</h3>
+<p>"Depth supervision fixes lift geometry; fusion injects metric structure." <span class="tag">L23 p15</span> <a href="2-bevdet-bevdepth.html">BEVDepth</a> uses LiDAR as a teacher while training and drives with cameras only. <span class="tag add">my inference</span> BEVFusion has a LiDAR branch as an input, so it needs the LiDAR on the car at test time too.</p>
+
+<h3>Where the slides place BEVFusion</h3>
+<ul>
+  <li>Last box of the 3D detection family tree: "CenterPoint / BEVFusion, 2021–2023+". "Center-based BEV detection and LiDAR-camera fusion dominate strong autonomous-driving stacks." <span class="tag">L18 p17</span></li>
+  <li>"Hot / modern": "camera-LiDAR BEV fusion". <span class="tag">L24 p37</span></li>
+  <li>Listed under BEV grid, with BEVFormer and LSS. <span class="tag">L19 p27</span></li>
+</ul>
+
+<p class="aside"><span class="tag">to be added</span> The slides give BEVFusion two figures and their captions only. They do not explain how its camera-to-BEV step is made fast, and they do not say what the BEV encoder corrects. The only speed-up of BEV pooling on the slides is BEVDet's BEVPool (<a href="2-bevdet-bevdepth.html">5.2</a>, <span class="tag">L21 p34</span>). Check your notes if the lecture said more.</p>
+<p class="aside"><span class="tag add">slide mix-up</span> Pages <span class="tag">L23 p18–21</span> carry the title "BEVFusion", but their text describes BEVFormer: "BEVFormer defines learnable BEV queries", spatial cross-attention, temporal self-attention. Read them as BEVFormer; they are covered in <a href="4-bevformer.html">5.4</a>.</p>
+
+<div class="q written" data-id="798e6a5">
+  <p class="prompt">A team has a camera-only PETR detector. They want better velocity estimates, and they also have a LiDAR on the roof.</p>
+  <div class="part">
+    <p class="pp">(a) Contrast how PETRv2 and StreamPETR bring in earlier frames.</p>
+    <textarea></textarea>
+    <ul class="rubric">
+      <li>PETR processes a single timestamp, so there is nothing to compare across time</li>
+      <li>PETRv2: aligns the 3D coordinates of previous frames with the current frame, in 3D position embedding space</li>
+      <li>StreamPETR: propagates top-K object queries (a memory queue), transformed into the current ego frame with the vehicle's pose</li>
+      <li>Both must correct for ego motion; PETRv2 also changes the embedding (feature-guided) and adds tasks</li>
+    </ul>
+  </div>
+  <div class="part">
+    <p class="pp">(b) Explain why BEVFusion joins the sensors in a shared BEV space instead of mapping one sensor into the other.</p>
+    <textarea></textarea>
+    <ul class="rubric">
+      <li>LiDAR into the camera view is geometric-lossy: points far apart in 3D become neighbours in 2D</li>
+      <li>Camera onto LiDAR is semantic-lossy</li>
+      <li>A shared BEV grid preserves the camera's semantic density and the LiDAR's geometric structure</li>
+      <li>BEV is the planner's frame and easy to fuse in (cost: height is squashed)</li>
+    </ul>
+  </div>
+  <div class="part">
+    <p class="pp">(c) Explain why the slides ask for camera-only, LiDAR-only and fusion results side by side.</p>
+    <textarea></textarea>
+    <ul class="rubric">
+      <li>Fusion helps only when sensors add unique information</li>
+      <li>When LiDAR already solves geometry, camera gains may be small</li>
+      <li>Gains are expected where semantics or far-range recall matter</li>
+      <li>Without the single-sensor arms, fusion attribution is impossible</li>
+    </ul>
+  </div>
+  <div class="explain">The thread through all three parts: every extra input (an old frame, a second sensor) must first be brought into one shared 3D frame, and then has to prove that it adds something.</div>
+</div>
+</details>
+
+<div class="dots">
+  <b class="hd">Connect the dots</b>
+  <ul>
+    <li><strong>Ego-motion alignment, again.</strong> PETRv2 aligns coordinates, StreamPETR aligns queries, <a href="4-bevformer.html">BEVFormer</a> aligns the previous BEV map, and Tesla's network aligns feature volumes (<a href="9-tesla-occupancy-industry.html">5.9</a>).</li>
+    <li><strong>Depth: measured or guessed.</strong> <a href="1-lss.html">LSS</a> guesses, <a href="2-bevdet-bevdepth.html">BEVDepth</a> guesses with a LiDAR teacher, BEVFusion adds the measurement itself.</li>
+    <li><strong>The BEV grid as a meeting place.</strong> The representation table in <a href="../m2/3-representations.html">2.3</a> already listed BEV as "easy fusion". The LiDAR branch here is the kind of encoder Module 3 teaches (<a href="../m3/3-centerpoint.html">CenterPoint</a>).</li>
+    <li><strong>One representation, many heads.</strong> PETRv2's task queries and BEVFusion's task heads lead to <a href="../m6/1-uniad.html">UniAD</a>, where the tasks are chained towards planning.</li>
+  </ul>
+</div>
+
+<p class="score"></p>
+<nav class="lessons"><a href="7-efficient-panoptic-occupancy.html">← Efficient and panoptic occupancy</a><a href="9-tesla-occupancy-industry.html">Next: Tesla's occupancy network and production stacks →</a></nav>
+
+</main>
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  var cv = document.getElementById("fu"), read = document.getElementById("fu-read"), mode = "cam";
+  var FOV = 20, NCOL = 40, RANGE = 36, HALF = 7;           // degrees each side, pixel columns, metres ahead, metres to each side
+  // Objects: [name, distance ahead (m), lateral from, lateral to (m, right is positive), number of LiDAR hits]
+  var OBJ = [["near car, 9 m", 9, -2.2, -0.1, 8], ["far car, 30 m", 30, 0.4, 2.6, 3]];
+  function az(x, y) { return Math.atan2(x, y) * 180 / Math.PI; }
+  function col(x, y) { return Math.floor((az(x, y) + FOV) / (2 * FOV) * NCOL); }
+  var PTS = [];
+  OBJ.forEach(function (o, k) {
+    for (var i = 0; i < o[4]; i++) { var x = o[2] + (o[3] - o[2]) * i / (o[4] - 1); PTS.push({ x: x, y: o[1], k: k, c: col(x, o[1]) }); }
+  });
+  var hit = {}; PTS.forEach(function (p) { hit[p.c] = 1; });
+  var nHit = Object.keys(hit).length;
+  var redraw = FG.canvas(cv, function (ctx, w, h) {
+    var fg = FG.css("--fg"), mu = FG.css("--muted"), ac = FG.css("--accent"), rl = FG.css("--rule"), bg = FG.css("--bg"), ok = FG.css("--ok");
+    var pad = 8, s = (w - 2 * pad) / RANGE, top = 18, th = 2 * HALF * s, mid = top + th / 2, f = w < 460 ? 10 : 12;
+    var X = function (y) { return pad + y * s; }, Y = function (x) { return mid + x * s; };
+    var COLS = [ac, ok];
+    ctx.font = f + "px sans-serif"; ctx.textBaseline = "alphabetic"; ctx.textAlign = "left";
+    ctx.fillStyle = mu; ctx.fillText("From above (car at left, looking right)", pad, 12);
+    ctx.save(); ctx.beginPath(); ctx.rect(pad, top, w - 2 * pad, th); ctx.clip();
+    var cell = 2, nCam = 0, nLid = 0, lid = {};
+    PTS.forEach(function (p) { lid[Math.floor(p.y / cell) + "," + Math.floor((p.x + HALF) / cell)] = 1; });
+    if (mode === "bev") {
+      for (var i = 0; i < RANGE / cell; i++) for (var j = 0; j < 2 * HALF / cell; j++) {
+        var cx = -HALF + (j + 0.5) * cell, cy = (i + 0.5) * cell, inView = Math.abs(az(cx, cy)) <= FOV;
+        if (inView) { nCam++; ctx.fillStyle = FG.mix(bg, ok, 0.3); ctx.fillRect(X(i * cell) + 0.5, Y(-HALF + j * cell) + 0.5, cell * s - 1, cell * s - 1); }
+        ctx.strokeStyle = rl; ctx.lineWidth = 1; ctx.strokeRect(X(i * cell), Y(-HALF + j * cell), cell * s, cell * s);
+      }
+      Object.keys(lid).forEach(function (k) {
+        var a = k.split(","); nLid++;
+        ctx.strokeStyle = ac; ctx.lineWidth = 2.5; ctx.strokeRect(X(+a[0] * cell) + 1.5, Y(-HALF + (+a[1]) * cell) + 1.5, cell * s - 3, cell * s - 3);
+      });
+    } else {
+      ctx.strokeStyle = rl; ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
+      [-1, 1].forEach(function (sg) { ctx.beginPath(); ctx.moveTo(X(0), Y(0)); ctx.lineTo(X(RANGE), Y(sg * RANGE * Math.tan(FOV * Math.PI / 180))); ctx.stroke(); });
+      ctx.setLineDash([]);
+    }
+    OBJ.forEach(function (o, k) {
+      ctx.strokeStyle = COLS[k]; ctx.lineWidth = 1.5; ctx.strokeRect(X(o[1]), Y(o[2]), 4.5 * s, (o[3] - o[2]) * s);
+    });
+    PTS.forEach(function (p) {
+      if (mode === "cam") { ctx.strokeStyle = COLS[p.k]; ctx.globalAlpha = 0.35; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(X(0), Y(0)); ctx.lineTo(X(p.y), Y(p.x)); ctx.stroke(); ctx.globalAlpha = 1; }
+      ctx.fillStyle = COLS[p.k]; ctx.beginPath(); ctx.arc(X(p.y), Y(p.x), 2.6, 0, 6.3); ctx.fill();
+    });
+    ctx.fillStyle = fg; ctx.fillRect(X(0), Y(0) - 5, 7, 10);
+    ctx.restore();
+    ctx.fillStyle = fg;
+    ctx.fillText("near car, 9 m", X(10.4), Y(-2.2) - 6);
+    ctx.textAlign = "right"; ctx.fillText("far car, 30 m", X(34.5), Y(2.6) + f + 5); ctx.textAlign = "left";
+    // the camera image as one row of pixel columns
+    var sy = top + th + f + 16, sh = 26, cw = (w - 2 * pad) / NCOL;
+    ctx.fillStyle = mu; ctx.fillText("Camera image: 40 pixel columns, left to right", pad, sy - 6);
+    for (var c = 0; c < NCOL; c++) {
+      var owner = -1;
+      OBJ.forEach(function (o, k) { if (c >= col(o[2], o[1]) && c <= col(o[3], o[1])) owner = k; });
+      var used = mode !== "lidar" || hit[c];
+      ctx.globalAlpha = used ? 1 : 0.35;
+      ctx.fillStyle = owner < 0 ? FG.mix(bg, mu, 0.25) : FG.mix(bg, COLS[owner], 0.55);
+      ctx.fillRect(pad + c * cw + 0.5, sy, cw - 1, sh);
+      ctx.globalAlpha = 1;
+      if (mode === "lidar" && hit[c]) { ctx.strokeStyle = fg; ctx.lineWidth = 1.5; ctx.strokeRect(pad + c * cw + 1, sy + 0.5, cw - 2, sh - 1); }
+    }
+    if (mode !== "bev") PTS.forEach(function (p) {
+      ctx.fillStyle = fg; ctx.beginPath(); ctx.arc(pad + (p.c + 0.5) * cw, sy + sh / 2, 2.4, 0, 6.3); ctx.fill();
+    });
+    var c0 = col(OBJ[0][3], OBJ[0][1]), c1 = col(OBJ[1][2], OBJ[1][1]);
+    ctx.fillStyle = fg; ctx.textAlign = "right"; ctx.fillText("9 m", pad + (c0 + 1) * cw - 2, sy + sh + f + 3);
+    ctx.textAlign = "left"; ctx.fillText("30 m", pad + c1 * cw + 2, sy + sh + f + 3);
+    if (mode === "cam") read.textContent = "LiDAR points drawn into the image (dots).\nThe last point on the near car lands in pixel column " + c0 + ". The first point on the far car lands in column " + c1 + ".\nNeighbours in the image, 21 m apart in the world. A 2D network on the image treats them as next to each other: \"geometric-lossy\".";
+    else if (mode === "lidar") read.textContent = "Each LiDAR point picks up the camera feature of the pixel column it lands in (outlined).\n" + PTS.length + " points use " + nHit + " of " + NCOL + " columns. The other " + (NCOL - nHit) + " columns of camera features are not used: \"semantic-lossy\".";
+    else read.textContent = "Both sensors are written into the same top-down grid of 2 m cells.\nCamera features: " + nCam + " cells in view (shaded). LiDAR features: " + nLid + " cells with points (outlined).\nIn the grid the two cars are far apart again, and no camera column is thrown away.";
+  }, function (w) { return (18 + 2 * HALF * (w - 16) / RANGE + (w < 460 ? 10 : 12) * 2 + 16 + 26 + 10) / w; });
+  FG.seg(document.getElementById("fu-mode"), function (v) { mode = v; redraw(); });
+});
+</script>
+</body>
+</html>

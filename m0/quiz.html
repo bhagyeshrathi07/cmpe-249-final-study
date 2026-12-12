@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Module 0 quiz</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/guide.js" defer></script>
+</head>
+<body data-page="m0-quiz" data-path="m0/quiz.html" data-root="../" data-exam>
+<main>
+
+<p class="crumbs"><a href="../index.html">Guide</a> › <a href="index.html">Module 0</a> › Quiz</p>
+<p class="kicker">Module 0 · Pre-midterm detector foundations · about 25 minutes <span class="tag add">added in this fork</span></p>
+<h1>Module 0 quiz</h1>
+<p class="subtitle">Same three question types as the final: true/false, multiple choice, short answer with parts. All new questions.</p>
+
+<div class="win">
+<strong>What this is:</strong> a one-module practice set: 6 true/false, 6 multiple choice and 3 short answers, all on Module 0 (pre-midterm background). It is not the full mock. The full-format, timed mock exams across all modules are <a href="../mock-a.html">mock A</a> and <a href="../mock-b.html">mock B</a>.
+</div>
+<div class="win">
+<strong>How to use this:</strong> closed book, one sitting. Answer everything, then submit. For short answers, write every part; after you submit, reveal each rubric and tick the points you actually wrote. Anything you miss is saved to the <a href="../missed.html">review page</a>.
+</div>
+<p class="note" data-mode-note></p>
+<p class="score"></p>
+
+<h2>Part A: True / False</h2>
+
+<div class="q" data-correct="f" data-id="93fe63e">
+  <p class="prompt">In Faster R-CNN, the Region Proposal Network and the detection head each run their own separate CNN over the image.</p>
+  <div class="opts tf"><button data-opt="t">True</button><button data-opt="f">False</button></div>
+  <div class="explain">False. The "Region Proposal Network shares convolutional features with the detector": one backbone feature map feeds both. → <a href="1-two-stage-vs-one-stage.html">0.1</a></div>
+</div>
+
+<div class="q" data-correct="t" data-id="5cb5481">
+  <p class="prompt">The slides place two-stage detectors in high-quality offline labeling and teacher models, and call them less common for low-latency production heads.</p>
+  <div class="opts tf"><button data-opt="t">True</button><button data-opt="f">False</button></div>
+  <div class="explain">True. That is the "driving use" given for Faster R-CNN; its weakness is that the multi-stage pipeline is often slower for real-time embedded deployment. → <a href="1-two-stage-vs-one-stage.html">0.1</a></div>
+</div>
+
+<div class="q" data-correct="t" data-id="089c968">
+  <p class="prompt">In YOLO, the per-scale output tensors often stay separate during training, while at inference the decoded boxes of all scales are concatenated before confidence filtering and NMS.</p>
+  <div class="opts tf"><button data-opt="t">True</button><button data-opt="f">False</button></div>
+  <div class="explain">True. Separate tensors make target assignment per scale possible; inference needs one list of boxes (25,200 × 85 for a 640×640 COCO model). → <a href="2-yolo-head-decoding.html">0.2</a></div>
+</div>
+
+<div class="q" data-correct="f" data-id="18f9b83">
+  <p class="prompt">NMS is a trainable layer at the end of the YOLO network.</p>
+  <div class="opts tf"><button data-opt="t">True</button><button data-opt="f">False</button></div>
+  <div class="explain">False. "NMS is not a neural network layer; it is a geometric postprocessing step." Its thresholds are tuned by hand for deployment. → <a href="2-yolo-head-decoding.html">0.2</a></div>
+</div>
+
+<div class="q" data-correct="f" data-id="5d3299f">
+  <p class="prompt">Like IoU, GIoU can only take values between 0 and 1.</p>
+  <div class="opts tf"><button data-opt="t">True</button><button data-opt="f">False</button></div>
+  <div class="explain">False. GIoU has a "value from [-1, 1], -1 means two boxes are far away". Going below 0 is what lets it rank non-overlapping boxes. → <a href="3-yolo-recipe-losses.html">0.3</a></div>
+</div>
+
+<div class="q" data-correct="f" data-id="ea9845d">
+  <p class="prompt">YOLOv8's head keeps the objectness branch and the anchor boxes of YOLOv5 and only swaps the box loss.</p>
+  <div class="opts tf"><button data-opt="t">True</button><button data-opt="f">False</button></div>
+  <div class="explain">False. YOLOv8 "removed objectness branch" and switched "from Anchor-Based to Anchor-Free", with a decoupled head and DFL + CIoU for the box. → <a href="3-yolo-recipe-losses.html">0.3</a></div>
+</div>
+
+<h2>Part B: Multiple choice</h2>
+
+<div class="q" data-correct="c" data-id="1e0f477">
+  <p class="prompt">Faster R-CNN's second-stage head handles N object classes. What do its two fully-connected output layers have?</p>
+  <div class="opts">
+    <button data-opt="a">2k units and 4k units, for k anchors</button><button data-opt="b">N units and 4 units</button>
+    <button data-opt="c">N+1 units (classes plus background) and 4N units (a box correction per class)</button><button data-opt="d">85 units per anchor</button>
+  </div>
+  <div class="explain">N+1 because of the extra background class; 4N because Δcenter_x, Δcenter_y, Δwidth, Δheight are predicted for each class. 2k and 4k belong to the RPN. → <a href="1-two-stage-vs-one-stage.html">0.1</a></div>
+</div>
+
+<div class="q" data-correct="b" data-id="76f4b5c">
+  <p class="prompt">Which weakness do the slides list for one-stage detectors?</p>
+  <div class="opts">
+    <button data-opt="a">Latency and pipeline complexity</button><button data-opt="b">Class imbalance and dense negative anchors</button>
+    <button data-opt="c">They depend on external region proposals</button><button data-opt="d">They need several forward passes per image</button>
+  </div>
+  <div class="explain">A dense head scores every location, and most are background. Option a is the two-stage weakness; one-stage detectors use a single forward pass and no proposals. → <a href="1-two-stage-vs-one-stage.html">0.1</a></div>
+</div>
+
+<div class="q" data-correct="d" data-id="ec25cd1">
+  <p class="prompt">In the YOLO training objective, which loss terms does an unmatched (background) prediction receive?</p>
+  <div class="opts">
+    <button data-opt="a">Box, objectness and class</button><button data-opt="b">Box only</button>
+    <button data-opt="c">Class only</button><button data-opt="d">Objectness only</button>
+  </div>
+  <div class="explain">Matched predictions get "positive box + cls + obj"; unmatched ones get "background obj only". There is no box or class to learn where there is no object. → <a href="2-yolo-head-decoding.html">0.2</a></div>
+</div>
+
+<div class="q" data-correct="a" data-id="324f282">
+  <p class="prompt">YOLOv5 decodes the box centre with 2σ(t) − 0.5 instead of σ(t). What does the wider range (−0.5, 1.5) enable?</p>
+  <div class="opts">
+    <button data-opt="a">Neighbouring grid cells can also be assigned to predict the object</button><button data-opt="b">The box width can grow without limit</button>
+    <button data-opt="c">The detector no longer needs anchors</button><button data-opt="d">NMS can be skipped</button>
+  </div>
+  <div class="explain">The centre can now reach half a cell into the neighbours, "enabling neighboring-cell assignment". Width is bounded to (0, 4a) in YOLOv5, and it is still anchor-based with NMS. → <a href="2-yolo-head-decoding.html">0.2</a></div>
+</div>
+
+<div class="q" data-correct="b" data-id="b107f62">
+  <p class="prompt">Which box loss "directly minimizes the distance of two boxes and thus converges much faster than GIoU loss especially in the non-overlapping case"?</p>
+  <div class="opts">
+    <button data-opt="a">Smooth L1</button><button data-opt="b">DIoU</button>
+    <button data-opt="c">Plain IoU</button><button data-opt="d">Binary cross entropy</button>
+  </div>
+  <div class="explain">DIoU subtracts the normalized centre distance ρ²/c² from IoU. Plain IoU has no gradient without overlap; BCE is used for objectness and classes, not boxes. → <a href="3-yolo-recipe-losses.html">0.3</a></div>
+</div>
+
+<div class="q" data-correct="c" data-id="01ad810">
+  <p class="prompt">What is averaged to get "COCO AP"?</p>
+  <div class="opts">
+    <button data-opt="a">Precision at 11 fixed recall levels, at IoU 0.5 only</button><button data-opt="b">Recall over all confidence thresholds</button>
+    <button data-opt="c">AP over the IoU thresholds 0.50, 0.55, …, 0.95</button><button data-opt="d">AP50 and AP75 only</button>
+  </div>
+  <div class="explain">"COCO AP = mean AP over IoU thresholds {0.50, 0.55, …, 0.95}", which rewards tight boxes. Option a is the VOC 2007 style. → <a href="3-yolo-recipe-losses.html">0.3</a></div>
+</div>
+
+<h2>Part C: Short answer</h2>
+
+<div class="q written" data-id="74696e7">
+  <p class="prompt">From external proposals to a learned proposal network.</p>
+  <div class="part">
+    <p class="pp">(a) Explain what Faster R-CNN changed about region proposals and why that was an improvement.</p>
+    <textarea></textarea>
+    <ul class="rubric">
+      <li>Before: proposals came from an external algorithm, separate from feature learning</li>
+      <li>Faster R-CNN: a Region Proposal Network generates them from the same convolutional feature map the detector uses</li>
+      <li>Proposals become trainable and share features</li>
+      <li>Result: lower latency and better end-to-end optimization (jointly trained with 4 losses)</li>
+    </ul>
+  </div>
+  <div class="part">
+    <p class="pp">(b) Explain why anchor design is a system-level concern for a driving dataset.</p>
+    <textarea></textarea>
+    <ul class="rubric">
+      <li>Anchors are chosen scales and aspect ratios; boxes are regressed relative to them</li>
+      <li>Wrong anchors under-cover small pedestrians or far vehicles</li>
+      <li>Anchors are matched to ground truth by IoU thresholds, which defines the training distribution</li>
+      <li>Anchor priors can become dataset-specific: city, camera field of view, labeling policy</li>
+    </ul>
+  </div>
+  <div class="explain">→ <a href="1-two-stage-vs-one-stage.html">0.1</a></div>
+</div>
+
+<div class="q written" data-id="d35a624">
+  <p class="prompt">A YOLOv3-style head on a 640×640 image, trained on COCO.</p>
+  <div class="part">
+    <p class="pp">(a) Explain what one anchor in one grid cell predicts and how the final class score is formed.</p>
+    <textarea></textarea>
+    <ul class="rubric">
+      <li>4 box numbers: centre offsets t_x, t_y and size residuals t_w, t_h</li>
+      <li>1 objectness: Pr(object)</li>
+      <li>80 class scores: Pr(class | object); 85 numbers in all, 255 channels for 3 anchors</li>
+      <li>score(class k) = objectness × p_k</li>
+    </ul>
+  </div>
+  <div class="part">
+    <p class="pp">(b) Explain the three terms of the training loss and which predictions each applies to.</p>
+    <textarea></textarea>
+    <ul class="rubric">
+      <li>L = λ_box L_box + λ_obj L_obj + λ_cls L_cls</li>
+      <li>Box: coordinate loss in early YOLO, IoU-family (IoU/GIoU/DIoU/CIoU) later; objectness: binary cross-entropy; class: multi-label or softmax-style</li>
+      <li>Matched (positive) predictions: box + class + objectness</li>
+      <li>Unmatched (background): objectness only; ignored (near a match): no loss or a soft one</li>
+    </ul>
+  </div>
+  <div class="part">
+    <p class="pp">(c) Contrast hard NMS, Soft-NMS and DIoU-NMS.</p>
+    <textarea></textarea>
+    <ul class="rubric">
+      <li>Hard NMS: sort by score, keep the best box, remove boxes above the IoU threshold</li>
+      <li>Soft-NMS: decay the scores of overlapping boxes instead of deleting them</li>
+      <li>DIoU-NMS: also uses centre distance, to reduce mistaken suppression of distinct overlapping objects</li>
+    </ul>
+  </div>
+  <div class="explain">→ <a href="2-yolo-head-decoding.html">0.2</a></div>
+</div>
+
+<div class="q written" data-id="2e8e7a7">
+  <p class="prompt">YOLOv4 to YOLOv8.</p>
+  <div class="part">
+    <p class="pp">(a) Explain why the slides call YOLOv4 "a systems recipe". Name its parts.</p>
+    <textarea></textarea>
+    <ul class="rubric">
+      <li>It combined many "small" components that interact strongly: backbone + neck + head + bag-of-freebies + bag-of-specials</li>
+      <li>Backbone CSPDarknet53; neck SPP + PAN; dense YOLO head</li>
+      <li>Training recipe: Mosaic, SAT, DropBlock, label smoothing, CIoU loss, DIoU-NMS</li>
+      <li>Point: the training recipe can change results as much as the architecture</li>
+    </ul>
+  </div>
+  <div class="part">
+    <p class="pp">(b) Compare YOLOv4, YOLOv5 and Scaled-YOLOv4 by design goal, and explain "scale detector ≠ scale backbone only".</p>
+    <textarea></textarea>
+    <ul class="rubric">
+      <li>YOLOv4: accuracy-speed recipe; YOLOv5: engineering and deployment; Scaled-YOLOv4: systematic scaling</li>
+      <li>They share one detector grammar (CSP-style backbone, SPP + PAN neck)</li>
+      <li>Scaling must coordinate input resolution, depth, width, neck levels, head levels and assignment</li>
+      <li>Adding depth alone can create optimization difficulty and memory bottlenecks</li>
+    </ul>
+  </div>
+  <div class="part">
+    <p class="pp">(c) Explain how Distribution Focal Loss represents a box side, and what reg_max is.</p>
+    <textarea></textarea>
+    <ul class="rubric">
+      <li>Instead of one continuous number, the head predicts a discrete probability distribution over bins for each side's distance</li>
+      <li>The predicted distance is the expectation of that distribution</li>
+      <li>Neighbouring bins encode uncertainty and allow sub-bin precision</li>
+      <li>reg_max is the number of bins (16 on the slide, so 4 × 16 = 64 box channels)</li>
+    </ul>
+  </div>
+  <div class="explain">→ <a href="3-yolo-recipe-losses.html">0.3</a></div>
+</div>
+
+<p class="score"></p>
+<nav class="lessons"><a href="3-yolo-recipe-losses.html">← YOLO recipe and losses</a><a href="../m1/index.html">On to Module 1 →</a></nav>
+
+</main>
+</body>
+</html>

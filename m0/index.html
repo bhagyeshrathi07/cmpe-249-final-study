@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Module 0: Pre-midterm detector foundations</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/manifest.js" defer></script>
+<script src="../assets/guide.js" defer></script>
+</head>
+<body data-root="../">
+<main>
+
+<p class="crumbs"><a href="../index.html">Guide</a> › Module 0</p>
+<p class="kicker">Module 0 · pre-midterm background · lower priority than Modules 1–6 <span class="tag add">added in this fork</span></p>
+<h1>Pre-midterm detector foundations</h1>
+<p class="subtitle">Faster R-CNN, the YOLO head, box losses and AP: what the lectures taught before Module 1 begins.</p>
+
+<div class="win">
+<strong>Read this first.</strong> This module is pre-midterm background from lectures 7 to 13. None of it is named on the final's outline bullets, but it is in the lecture slides, and about a quarter of the final is pre-midterm material. So it is lower priority than Modules 1–6: study those first, and use this module to fill in words they assume (anchor, objectness, stride, IoU loss, NMS, AP).
+</div>
+
+<div class="fit">
+  <b class="hd">Where this module fits in the course</b>
+  <div class="flow"><span>Camera</span><i>→</i><span class="here">Image features</span><i>→</i><span class="here">2D detection</span><i>→</i><span>3D scene</span><i>→</i><span>Planning</span></div>
+  <dl>
+    <dt>The story</dt><dd>A detector must say what is where. First came two stages: propose regions, then classify them. Then one stage: predict boxes on dense grids in a single pass. The YOLO family kept that one-stage grammar and improved the head, the losses and the training recipe.</dd>
+    <dt>What it sets up</dt><dd><a href="../m1/index.html">Module 1</a> starts where this ends: the Bottleneck, CSP and C3 blocks inside the backbone, then label assignment and transformer detectors. The anchors, dense heads, IoU and AP from here come back for 3D boxes in <a href="../m3/index.html">Module 3</a>.</dd>
+  </dl>
+</div>
+
+<h2>The module in one picture</h2>
+<svg class="diagram map" viewBox="0 0 680 150" role="img" aria-label="Module 0 flow: detector families, the YOLO head, recipe and losses, then Module 1">
+  <a href="1-two-stage-vs-one-stage.html"><rect class="d-live" x="4" y="30" width="150" height="52" rx="4"/><text class="d-text" x="79" y="52" text-anchor="middle">0.1 Two-stage vs</text><text class="d-text" x="79" y="68" text-anchor="middle">one-stage</text></a>
+  <a href="2-yolo-head-decoding.html"><rect class="d-live" x="178" y="30" width="150" height="52" rx="4"/><text class="d-text" x="253" y="52" text-anchor="middle">0.2 YOLO head,</text><text class="d-text" x="253" y="68" text-anchor="middle">decoding, NMS</text></a>
+  <a href="3-yolo-recipe-losses.html"><rect class="d-live" x="352" y="30" width="150" height="52" rx="4"/><text class="d-text" x="427" y="52" text-anchor="middle">0.3 Recipe, losses,</text><text class="d-text" x="427" y="68" text-anchor="middle">AP, anchor-free</text></a>
+  <a href="../m1/index.html"><rect class="d-live" x="526" y="30" width="150" height="52" rx="4"/><text class="d-text" x="601" y="52" text-anchor="middle">Module 1</text><text class="d-text" x="601" y="68" text-anchor="middle">blocks, DETR</text></a>
+  <path class="d-line" d="M154 56h24M328 56h24M502 56h24"/>
+  <text class="d-mut" x="79" y="108" text-anchor="middle">which family</text>
+  <text class="d-mut" x="253" y="108" text-anchor="middle">what the head outputs</text>
+  <text class="d-mut" x="427" y="108" text-anchor="middle">how it is trained, graded</text>
+  <text class="d-mut" x="601" y="108" text-anchor="middle">where the outline starts</text>
+  <path class="d-dash" d="M4 92h150M178 92h150M352 92h150M526 92h150"/>
+</svg>
+
+<h2>Topics, in order</h2>
+<ul class="cards">
+  <li><a href="1-two-stage-vs-one-stage.html">0.1 Two-stage vs one-stage detectors</a><span class="prog" data-prog="m0-1"></span>
+      <span class="meta">Faster R-CNN, the RPN and anchors, YOLO / SSD / RetinaNet, backbone–neck–head grammar · L7 p14–17, L8 p7–19</span></li>
+  <li><a href="2-yolo-head-decoding.html">0.2 The YOLO head: grids, anchors, decoding, NMS</a><span class="prog" data-prog="m0-2"></span>
+      <span class="meta">Darknet-53, three scales, the 85 numbers per anchor, YOLOv3 vs YOLOv5 decoding, the three-part loss, NMS · L8 p20–28, L9 p6–7, L10 p14–19, p21</span></li>
+  <li><a href="3-yolo-recipe-losses.html">0.3 YOLO recipe, box losses, AP, and the anchor-free head</a><span class="prog" data-prog="m0-3"></span>
+      <span class="meta">YOLOv4 recipe, IoU / GIoU / DIoU / CIoU, YOLOv5, Scaled-YOLOv4, precision–recall and AP, YOLOv8 with DFL · L9 p8–14, L10 p3–32, L13 p17–30</span></li>
+  <li><a href="quiz.html"><strong>Module 0 quiz</strong></a><span class="prog" data-prog="m0-quiz"></span>
+      <span class="meta">6 true/false, 6 multiple choice, 3 short answers with parts · exam mode: nothing is marked until you submit</span></li>
+</ul>
+
+<h2>What the lectures cover here</h2>
+<p>The professor's outline has no line for this material, so this table lists lecture topics instead.</p>
+<div class="scroll"><table>
+  <tr><th>Lecture topic</th><th>Where it is covered</th></tr>
+  <tr><td>Faster R-CNN and the Region Proposal Network: anchors, RPN training, RoI head (L8 p7–16)</td><td><a href="1-two-stage-vs-one-stage.html">0.1</a></td></tr>
+  <tr><td>One-stage detection, the two-stage vs one-stage taxonomy, one-stage detector grammar (L8 p17–19)</td><td><a href="1-two-stage-vs-one-stage.html">0.1</a></td></tr>
+  <tr><td>YOLOv3: Darknet-53, FPN-style neck, three scales, Detect, prediction tensor (L8 p20–28)</td><td><a href="2-yolo-head-decoding.html">0.2</a></td></tr>
+  <tr><td>Training objective, grid decoding, target assignment, thresholding and NMS (L9 p6–7, L10 p14–21)</td><td><a href="2-yolo-head-decoding.html">0.2</a>; assignment in depth in <a href="../m1/3-label-assignment.html">1.3</a></td></tr>
+  <tr><td>YOLOv4 as a systems recipe; box regression losses (L9 p8–13, L10 p3)</td><td><a href="3-yolo-recipe-losses.html">0.3</a>; CSP and C3 blocks in <a href="../m1/1-backbone-blocks.html">1.1</a></td></tr>
+  <tr><td>YOLOv5, Scaled-YOLOv4 and their comparison (L10 p4–13, p20, p22)</td><td><a href="3-yolo-recipe-losses.html">0.3</a></td></tr>
+  <tr><td>Precision–recall curve, AP, mAP (L10 p29–32)</td><td><a href="3-yolo-recipe-losses.html">0.3</a>; matching rules and 3D metrics in <a href="../m3/1-benchmarks-metrics.html">3.1</a></td></tr>
+  <tr><td>YOLOv8 anchor-free head, DFL, reg_max (L13 p17–18, p24, p27–30)</td><td><a href="3-yolo-recipe-losses.html">0.3</a>; C2f in <a href="../m1/2-c2f-c2psa.html">1.2</a></td></tr>
+  <tr><td>R-CNN and Fast R-CNN history (L8 p2–6); dataset formats and Average Recall (L10 p24–28, p33–34)</td><td>Not covered. Skim the slides if you have time.</td></tr>
+</table></div>
+
+<nav class="lessons"><a href="../index.html">← Guide home</a><a href="1-two-stage-vs-one-stage.html">Start: 0.1 →</a></nav>
+
+</main>
+</body>
+</html>
