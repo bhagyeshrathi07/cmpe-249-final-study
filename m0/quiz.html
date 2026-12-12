@@ -67,8 +67,8 @@
 <div class="q" data-correct="c" data-id="1e0f477">
   <p class="prompt">Faster R-CNN's second-stage head handles N object classes. What do its two fully-connected output layers have?</p>
   <div class="opts">
-    <button data-opt="a">2k units and 4k units, for k anchors</button><button data-opt="b">N units and 4 units</button>
-    <button data-opt="c">N+1 units (classes plus background) and 4N units (a box correction per class)</button><button data-opt="d">85 units per anchor</button>
+    <button data-opt="a">2k units (object or not) and 4k units (a box per anchor), for k anchors</button><button data-opt="b">N units (one per class) and 4 units (one shared box correction)</button>
+    <button data-opt="c">N+1 units (classes plus background) and 4N units (a box correction per class)</button><button data-opt="d">85 units per anchor (4 box, 1 objectness, 80 classes)</button>
   </div>
   <div class="explain">N+1 because of the extra background class; 4N because Δcenter_x, Δcenter_y, Δwidth, Δheight are predicted for each class. 2k and 4k belong to the RPN. → <a href="1-two-stage-vs-one-stage.html">0.1</a></div>
 </div>
