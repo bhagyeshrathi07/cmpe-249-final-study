@@ -2,9 +2,11 @@
 // Plain classic script, no dependencies: works from file://, from a zip, or from a web host.
 //
 // Page setup: <body data-page="m2-1" data-path="m2/1-time-of-flight.html" data-root="../">
-//   data-exam on <body> turns the page into an exam: nothing is marked until "Submit and grade".
+//   data-exam on <body> marks a quiz or mock-exam page. It opens in instant feedback: a true/false
+//   or multiple-choice answer is marked on the first pick and its explanation is shown.
 //   data-timer="120" (with data-exam) adds a 120-minute countdown the reader starts by hand.
-//   Adding ?practice to the address switches such a page back to instant feedback.
+//   Adding ?exam to the address turns such a page into an exam: nothing is marked until
+//   "Submit and grade".
 //   Adding ?all to any address opens every layer at once (handy for printing).
 //
 // After adding or removing questions run:  python3 -I _tools/stamp.py
@@ -147,7 +149,9 @@
   // ---------- questions ----------
   var qs = list(".q");
   var firstTry = new Map();
-  var exam = body.hasAttribute("data-exam") && !/[?&]practice\b/.test(location.search);
+  // Quiz and mock pages teach as you go by default; ?exam holds all marking until submission.
+  var examPage = body.hasAttribute("data-exam");
+  var exam = examPage && /[?&]exam\b/.test(location.search);
   var submitted = false;
   var graders = [];
   var updateLeft = function () {};
@@ -327,12 +331,20 @@
             b.classList.add(ok ? "right" : "wrong");
             if (ok) {
               fb.className = "fb ok";
-              fb.textContent = "Correct.";
+              fb.textContent = examPage ? "Correct. Read why below before you move on." : "Correct.";
               q.classList.add("done");
             } else {
               wrongs++;
               fb.className = "fb no";
-              if (isTF || wrongs >= 2) { fb.textContent = "Not quite. The answer is marked."; markAnswer(); }
+              // On a quiz or mock page the first pick is final: the answer and its explanation
+              // show at once, so the miss is counted honestly and the reason is read while it matters.
+              if (examPage) {
+                fb.textContent = "Not quite. " + (isTF
+                  ? "The statement is " + (q.dataset.correct === "t" ? "true" : "false") + "."
+                  : "The right option is marked.") + " Read why below, and it will wait for you on the review page.";
+                markAnswer();
+              }
+              else if (isTF || wrongs >= 2) { fb.textContent = "Not quite. The answer is marked."; markAnswer(); }
               else fb.textContent = "Not that one. One more try.";
             }
           });
@@ -347,8 +359,11 @@
     n.innerHTML = exam
       ? "<strong>Exam mode.</strong> Nothing is marked until you press <em>Submit and grade</em> at the bottom, so earlier " +
         "answers cannot help with later ones. Questions you leave blank are not saved. " +
-        '<a href="' + esc(self) + '?practice">Switch to instant feedback</a>.'
-      : 'Instant-feedback mode. <a href="' + esc(self) + '">Switch to exam mode</a>.';
+        '<a href="' + esc(self) + '">Switch to instant feedback</a>.'
+      : "<strong>Instant feedback.</strong> Each true/false and multiple-choice answer is marked as soon as you pick it, and " +
+        "the explanation appears straight away. Your first pick is the one that counts. " +
+        '<a href="' + esc(self) + '?exam">Switch to exam mode</a>' +
+        (parseFloat(body.dataset.timer) > 0 ? " for a timed run where nothing is marked until you submit." : " to hold all marking until you submit.");
   });
   if (exam && qs.length) {
     var bar = el("div", "tools exam-bar");
@@ -623,7 +638,7 @@
       miss.forEach(function (k) {
         var m = store.q[k];
         var card = el("div", "q");
-        // Retrying one question must not start a whole exam, so exam pages open in instant-feedback mode.
+        // Exam pages open in instant feedback unless ?exam is given; ?practice is kept so old links still read clearly.
         card.innerHTML = '<p class="where"><a href="' + esc(root + m.path) + (m.x ? "?practice" : "") + "#" + esc(m.a || "") + '">' + esc(m.title) + " · Q" + m.n +
           '</a></p><p class="prompt">' + esc(m.prompt) + "</p>" +
           (m.o && m.o.length ? '<ul class="mopts">' + m.o.map(function (o) { return "<li>" + esc(o) + "</li>"; }).join("") + "</ul>" : "") +

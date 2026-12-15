@@ -9,7 +9,7 @@ window.addEventListener("load", function () {
   try {
     window.confirm = function () { return true; };
     var page = document.body.dataset.page || "";
-    var exam = document.body.hasAttribute("data-exam") && !/[?&]practice\b/.test(location.search);
+    var exam = document.body.hasAttribute("data-exam") && /[?&]exam\b/.test(location.search);
     var qs = all(".q").filter(function (q) { return !q.closest("#missed-list"); });
     out.page = page; out.exam = exam; out.questions = qs.length;
     out.idsStamped = qs.every(function (q) { return q.dataset.id && q.id === "q-" + q.dataset.id; });

@@ -14,13 +14,16 @@ This is a fork of [Ron5474/cmpe-249-final-study](https://github.com/Ron5474/cmpe
 - **6.4** world models and industry systems.
 - `_tools/check-mac.sh`, a macOS version of the page checker.
 
-New pages are tagged "added in this fork". The two mock exams are unchanged.
+- **Mock exam I**, on the pre-midterm material and the added pages, which mock exams A to H do not test.
+- Quizzes and mock exams open in **instant feedback**: a true/false or multiple-choice answer is marked on the first pick and its explanation is shown. Add `?exam` to a page address (or use the link on the page) for the original exam mode, where nothing is marked until you submit.
+
+New pages are tagged "added in this fork". The questions of mock exams A to H are unchanged.
 
 ## What is in it
 
 - Six modules that follow the exam outline, plus a pre-midterm Module 0, 36 topic pages in all. Each page starts with the big picture, then how the method works, then exam detail, with check questions at every step.
 - Demos, step-through pipelines and comparison tables with a recall mode (cells stay hidden until you have said the answer).
-- A quiz per module, and two full mock exams in the real format: 12 true/false, 12 multiple choice, 10 short answers with sub-parts, with a 2-hour clock.
+- A quiz per module, and eight full mock exams in the real format: 12 true/false, 12 multiple choice, 10 short answers with sub-parts, with a 2-hour clock.
 - A page that collects every question you miss, a page that compares any two methods, and a page that follows ten recurring ideas across the modules.
 
 ## Using it offline

@@ -5,7 +5,7 @@
 #
 #   <tag>   any short name; keeps parallel runs apart (for example: m3)
 #   <page>  path from the guide root, for example m3/1-benchmarks-metrics.html
-#           (add ?practice or other query text if needed)
+#           (add ?exam to test exam mode, or other query text if needed)
 #
 # Nothing in the real guide is changed. The script copies the shared files plus the folders of
 # the pages you name into $FG_SCRATCH/fgtest-<tag>, stamps question ids in that copy, and tests
